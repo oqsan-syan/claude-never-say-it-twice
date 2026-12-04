@@ -55,6 +55,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
 - **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, checks `until` and `refs`, and ends or flags rules. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
 - **UserPromptSubmit:** adds the rules whose keywords match `prompt`. It also reminds Claude in one line to save decisions with `nsit`.
+- **Dedup (`nsit add`):** the same sentence updates the existing rule. A similar one is not saved: `nsit` shows it, and Claude runs `update <id>` or `add --new`.
 - **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, and auto-allows a single plain `nsit` command: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
 - **PostToolUseFailure** (Bash): notes the failed command and its kind. When a later command of that kind succeeds (**PostToolUse**), it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
 - **CLI:** `solution/bin/nsit` (Node, with `#!/usr/bin/env node`). The plugin `bin/` folder is on the Bash tool's PATH. `$CLAUDE_PLUGIN_ROOT` is **not** set in Bash, so Claude calls the bare `nsit`.
@@ -64,7 +65,9 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **One gate before every write to `rules.json`:**
   - The `./check` patterns, plus `KEY=value` assignments.
   - Any value found in the project's `.env*` files, read at save time and never stored.
+  - Also: Stripe, Google, GitLab and JWT key shapes, secrets said in a sentence ("the password is …"), and long random-looking strings. Commit hashes (up to 40 hex characters) stay.
   - On a match, the value becomes `[secret]`. If nothing is left after that, the save is refused.
+  - Limit: a short, ordinary-looking password that is not in `.env` and has no word like "password" near it gets through.
 - **On load, the store is checked again**, and anything that matches the gate is dropped.
 - **Hook debugging logs** go only to the scratchpad, never to the repo or `CLAUDE_PLUGIN_DATA`.
 
@@ -86,12 +89,15 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 3. **Store, secret gate and CLI.** `rules.json` read/write, `nsit add|update|end|list`, dedup and contradiction lookup, and the gate.
    **Done when:** `node --test` passes, including fake keys and `.env` values never reaching the file, and a duplicate `add` updating instead of adding.
    - The secret filter must not hide harmless `.env` values such as `PORT=3000`.
+   - It also leaves ordinary rules unchanged: file paths, branch names, commit hashes, package names and commands.
 4. **Job 1: remember.** SessionStart brief, the save reminder, `who` from the remark, and the managed CLAUDE.md section.
    **Done when:** scenario 1 passes in `./try-plugin ../expense-tracker-run`.
+   - Secret protection: the text the hooks give Claude says never to store a secret anywhere: not in CLAUDE.md, not in `rules.json`, not in Claude Code's own memory folder.
 5. **Job 6: block, plus CLAUDE.md import.** Break detection as defined above.
    **Done when:** scenario 6 passes, both for a saved rule and for the CLAUDE.md "never" line, and a reminder-only rule is never blocked.
    - In "never edit X, run Y", only X is blocked, never Y.
    - A blocked path must also not be writable through Bash (`sed`, redirects and similar).
+   - Secret protection: block a write that holds a secret (checked with the gate) into CLAUDE.md, `.claude/` or Claude Code's memory folder. The gate only covers what goes through `nsit`.
 6. **Job 3: scope.** **Done when:** scenario 3 passes, and the rule is absent when editing `src/`.
    - Show scoped rules on Read of a matching file too, not only on edits: hook text arrives after the call is written.
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.

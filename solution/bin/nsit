@@ -1,3 +1,4 @@
 #!/usr/bin/env node
-// Placeholder until the store exists: prints the arguments it was given.
-console.log(`nsit received: ${JSON.stringify(process.argv.slice(2))}`);
+const { run } = require('../lib/cli.js');
+
+process.exitCode = run(process.argv.slice(2), process.cwd(), console.log, console.error);
