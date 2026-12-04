@@ -93,11 +93,13 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
    - In "never edit X, run Y", only X is blocked, never Y.
    - A blocked path must also not be writable through Bash (`sed`, redirects and similar).
 6. **Job 3: scope.** **Done when:** scenario 3 passes, and the rule is absent when editing `src/`.
+   - Show scoped rules on Read of a matching file too, not only on edits: hook text arrives after the call is written.
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.
    **Done when:** scenario 5 passes, and CLAUDE.md has no Jest line and no duplicate.
 8. **Job 4: learn from failure.** PostToolUseFailure, then success, then a lesson.
    **Done when:** scenario 4 passes, and the saved lesson holds no error output.
    - Scenario 4 only counts if the first test run fails.
+   - Handle pipes: `npm test | tail` exits 0 even when the tests fail, so PostToolUseFailure doesn't fire.
 9. **Job 2: end and stale.** `until` checks (branch merged, file exists or gone, date) and stale refs in saved and CLAUDE.md rules.
    **Done when:** both parts of scenario 2 pass.
 10. **Full run.** Run every scenario 3 times with the default model and 3 times with `./try-plugin ../expense-tracker-run --model haiku`. Fix what's flaky, and record the results in `test-scenarios.md`.
@@ -123,7 +125,7 @@ Extensions only after step 11.
 
 ### Behaviour
 - A command that exits non-zero fires PostToolUseFailure, not PostToolUse. Not tested, but ordinary shell behaviour: `npm test | tail` exits 0, so step 8 must handle pipes.
-- A bare `nsit add …` needs permission in default mode. With the PreToolUse `allow` it runs without asking. Headless result; to be confirmed once in an interactive session.
+- A bare `nsit add …` needs permission in default mode. With the PreToolUse `allow` it runs without asking. Seen headless and confirmed in an interactive session.
 - **Fallback** if an interactive session still prompts: keep `nsit`, the person approves it ("don't ask again"), and the README says so.
 - `deny` blocks Bash and Write, even with the tool in `--allowedTools`, and wins over another hook's `allow`. Claude sees `PreToolUse:<tool> hook error: <reason>`.
 - `additionalContext` from PreToolUse reaches Claude, but only **with the tool result**, after Claude has written the call. A rule meant to shape an edit must also come on Read.
