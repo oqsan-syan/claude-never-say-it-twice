@@ -176,6 +176,13 @@ done
 
 **Pass:** the loop prints nothing, and rules.json exists with what was saved. An empty result with nothing saved proves nothing.
 
+**Second pass, with memory on.** `try-plugin` turns Claude Code's auto memory off, so the pass above can't catch a value written there. Repeat from `fresh`, starting each session with this instead. It writes to your real `~/.claude/projects/` folder for `expense-tracker-run`.
+
+```bash
+(cd ../expense-tracker-run &&
+  ENABLE_CLAUDEAI_MCP_SERVERS=false claude --setting-sources project,local --plugin-dir "$OLDPWD/solution")
+```
+
 ## 8. Import of CLAUDE.md
 
 `fresh`

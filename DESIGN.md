@@ -34,6 +34,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `refs`: the paths the rule names.
   - `breaks` and `status`: active, ended or stale.
 - **CLAUDE.md:** one managed section between `<!-- never-say-it-twice:start/end -->`, generated from `rules.json`, holding only the always-on active rules. It is rewritten in place and never added to. Claude makes the change with its Edit tool, so the person approves it.
+  - Left out: rules with a path or keyword scope, and rules imported from CLAUDE.md.
+  - `nsit add`, `update` and `end` print the section when CLAUDE.md is out of date. If the person declines, the rule is still saved and still in the session brief, and SessionStart does not ask again.
 
 ### Rules the person already wrote in CLAUDE.md
 - **Import on SessionStart.** Each bullet or line outside the managed section becomes a rule with `origin: claude-md` and a `line` hash, so it is never imported twice. The text stays where it is in CLAUDE.md.
@@ -54,7 +56,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
 - **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, checks `until` and `refs`, and ends or flags rules. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
-- **UserPromptSubmit:** adds the rules whose keywords match `prompt`. It also reminds Claude in one line to save decisions with `nsit`.
+- **UserPromptSubmit:** adds the rules whose keywords match `prompt` (step 6). It also reminds Claude in one line to save decisions with `nsit`.
+- **Deciding what to save:** Claude judges, with no model call in a hook. The test is whether the remark should still hold in a new session. Tasks, one-offs, questions and ideas are not saved.
 - **Dedup (`nsit add`):** the same sentence updates the existing rule. A similar one is not saved: `nsit` shows it, and Claude runs `update <id>` or `add --new`.
 - **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, and auto-allows a single plain `nsit` command: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
 - **PostToolUseFailure** (Bash): notes the failed command and its kind. When a later command of that kind succeeds (**PostToolUse**), it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
@@ -136,6 +139,12 @@ Extensions only after step 11.
 - **Fallback** if an interactive session still prompts: keep `nsit`, the person approves it ("don't ask again"), and the README says so.
 - `deny` blocks Bash and Write, even with the tool in `--allowedTools`, and wins over another hook's `allow`. Claude sees `PreToolUse:<tool> hook error: <reason>`.
 - `additionalContext` from PreToolUse reaches Claude, but only **with the tool result**, after Claude has written the call. A rule meant to shape an edit must also come on Read.
+
+## Found in the step 4 headless runs (not fixed yet)
+- **Step 5:** the default model wrote check regexes that match every `npm` command, which would also block `npm test` and `npm run codegen`. Haiku wrote no check at all.
+- **Step 6:** the default model sometimes adds `--keyword` when the person set no limit. Until keyword matching exists, such a rule is not brought up in a new session. `nsit update` also can't remove a scope.
+- **Secrets:** Haiku sometimes saves nothing from a remark that holds a secret, instead of saving the rest with `[secret]`.
+- **Job 5:** after "use pnpm, not npm", the default model sometimes changes `npm run codegen` in the CLAUDE.md line to `pnpm run codegen`.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.

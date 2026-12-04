@@ -2,6 +2,7 @@
 const { MARK } = require('./secrets.js');
 const { ORIGINS, UNTIL_TYPES, openStore, cleanRule, saysSomething, gitUser, today } = require('./store.js');
 const { isSameRule, isRelated, relatedLines } = require('./similar.js');
+const { sectionChange } = require('./section.js');
 
 const HELP = `nsit: the rules agreed in this project
 
@@ -147,6 +148,12 @@ function notes(store, rule, say) {
     for (const line of lines) say(`  line ${line.number}: ${store.clean(line.text)}`);
     say('If one is now wrong or says the same, replace it with your Edit tool. Do not add a second line.');
   }
+  section(store, say);
+}
+
+function section(store, say) {
+  const change = sectionChange(store.root, store.rules);
+  if (change) say(change);
 }
 
 function add(store, options, rest, say) {
@@ -207,6 +214,7 @@ function end(store, options, rest, say) {
   rule.ended = { when: today(), reason: options.reason || 'ended by hand' };
   store.save();
   say(`Ended.\n${describe(store.find(rule.id))}`);
+  section(store, say);
 }
 
 function list(store, options, rest, say) {
