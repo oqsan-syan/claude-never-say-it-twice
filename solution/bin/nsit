@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// Placeholder until the store exists: prints the arguments it was given.
+console.log(`nsit received: ${JSON.stringify(process.argv.slice(2))}`);

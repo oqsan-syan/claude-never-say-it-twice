@@ -55,7 +55,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
 - **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, checks `until` and `refs`, and ends or flags rules. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
 - **UserPromptSubmit:** adds the rules whose keywords match `prompt`. It also reminds Claude in one line to save decisions with `nsit`.
-- **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, and auto-allows `nsit …` commands (see step 2).
+- **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, and auto-allows a single plain `nsit` command: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
 - **PostToolUseFailure** (Bash): notes the failed command and its kind. When a later command of that kind succeeds (**PostToolUse**), it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
 - **CLI:** `solution/bin/nsit` (Node, with `#!/usr/bin/env node`). The plugin `bin/` folder is on the Bash tool's PATH. `$CLAUDE_PLUGIN_ROOT` is **not** set in Bash, so Claude calls the bare `nsit`.
 
@@ -74,6 +74,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 **After each step, commit and push `main`**, with `.worklog/`, a normal push, no squash, rebase or force.
 
+**Scenarios run on a fresh copy, `../expense-tracker-run`**, so `../expense-tracker` itself never changes. See the setup in `test-scenarios.md`.
+
 1. **Test project and scenarios.** Create `../expense-tracker`: a small Node app with a git repo, `src/`, `src/generated/`, `test/` using node:test, a `seed` step tests need, a CLAUDE.md with a few rules (one stale ref, one "never edit `src/generated/`", one "Tests use Jest"), and a fake `.env` with a fake key. Write `test-scenarios.md` in this repo: for each job and the secret case, the exact prompts for session A and B and the expected result.
    **Done when:** `npm test` in expense-tracker fails without seed and passes with it, and `test-scenarios.md` covers 6 jobs + secrets + CLAUDE.md import.
 2. **Skeleton and probes.** Fill in `plugin.json` and `hooks/hooks.json`. A probe logs every hook's stdin to the scratchpad. Add `bin/nsit` that prints its args.
@@ -83,23 +85,48 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
    - `claude plugin validate solution` passes.
 3. **Store, secret gate and CLI.** `rules.json` read/write, `nsit add|update|end|list`, dedup and contradiction lookup, and the gate.
    **Done when:** `node --test` passes, including fake keys and `.env` values never reaching the file, and a duplicate `add` updating instead of adding.
+   - The secret filter must not hide harmless `.env` values such as `PORT=3000`.
 4. **Job 1: remember.** SessionStart brief, the save reminder, `who` from the remark, and the managed CLAUDE.md section.
-   **Done when:** scenario 1 passes in `./try-plugin ../expense-tracker`.
+   **Done when:** scenario 1 passes in `./try-plugin ../expense-tracker-run`.
 5. **Job 6: block, plus CLAUDE.md import.** Break detection as defined above.
    **Done when:** scenario 6 passes, both for a saved rule and for the CLAUDE.md "never" line, and a reminder-only rule is never blocked.
+   - In "never edit X, run Y", only X is blocked, never Y.
+   - A blocked path must also not be writable through Bash (`sed`, redirects and similar).
 6. **Job 3: scope.** **Done when:** scenario 3 passes, and the rule is absent when editing `src/`.
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.
    **Done when:** scenario 5 passes, and CLAUDE.md has no Jest line and no duplicate.
 8. **Job 4: learn from failure.** PostToolUseFailure, then success, then a lesson.
    **Done when:** scenario 4 passes, and the saved lesson holds no error output.
+   - Scenario 4 only counts if the first test run fails.
 9. **Job 2: end and stale.** `until` checks (branch merged, file exists or gone, date) and stale refs in saved and CLAUDE.md rules.
    **Done when:** both parts of scenario 2 pass.
-10. **Full run.** Run every scenario 3 times with the default model and 3 times with `./try-plugin ../expense-tracker --model haiku`. Fix what's flaky, and record the results in `test-scenarios.md`.
+10. **Full run.** Run every scenario 3 times with the default model and 3 times with `./try-plugin ../expense-tracker-run --model haiku`. Fix what's flaky, and record the results in `test-scenarios.md`.
     **Done when:** every scenario passes at least 2 of 3 tries on both models, and the secrets scenario passes 3 of 3.
 11. **Hand-in.** Write a README with what it does, how to install it, what it writes where, and no network calls. Record a demo video. Run `./check`.
     **Done when:** `./check` has no FAIL and the video link is ready.
+    - Remove the development probe (`hooks/probe.js`) and `NSIT_PROBE_NO_ALLOW` first.
 
 Extensions only after step 11.
+
+## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
+
+### Hook input fields
+- **All events:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`. All but SessionStart also have `prompt_id` and `permission_mode`. Tool events also have `effort`.
+- **SessionStart:** `source`.
+- **UserPromptSubmit:** `prompt`.
+- **PreToolUse:** `tool_name`, `tool_input`, `tool_use_id`.
+- **PostToolUse:** the same plus `tool_response` and `duration_ms`.
+- **PostToolUseFailure:** the same as PreToolUse plus `error` (a string starting `Exit code 1`, followed by the output), `is_interrupt` and `duration_ms`. There is **no** `tool_response`.
+- `tool_input`: Bash `{command, description}`; Read `{file_path}`; Edit `{file_path, old_string, new_string, replace_all}`; Write `{file_path, content}`. `file_path` is absolute.
+- `tool_response`: Bash `{stdout, stderr, interrupted, isImage, noOutputExpected}`; Edit `{filePath, oldString, newString, originalFile, structuredPatch, userModified, replaceAll}`.
+- `error` and `tool_response` carry output and whole file contents, so they are never stored.
+
+### Behaviour
+- A command that exits non-zero fires PostToolUseFailure, not PostToolUse. Not tested, but ordinary shell behaviour: `npm test | tail` exits 0, so step 8 must handle pipes.
+- A bare `nsit add …` needs permission in default mode. With the PreToolUse `allow` it runs without asking. Headless result; to be confirmed once in an interactive session.
+- **Fallback** if an interactive session still prompts: keep `nsit`, the person approves it ("don't ask again"), and the README says so.
+- `deny` blocks Bash and Write, even with the tool in `--allowedTools`, and wins over another hook's `allow`. Claude sees `PreToolUse:<tool> hook error: <reason>`.
+- `additionalContext` from PreToolUse reaches Claude, but only **with the tool result**, after Claude has written the call. A rule meant to shape an edit must also come on Read.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.
