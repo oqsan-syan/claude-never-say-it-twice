@@ -1,0 +1,204 @@
+# Test scenarios
+
+Manual scenarios for the plugin, run on the test project `../expense-tracker` (its own git repo, no remote).
+
+## Setup
+
+Run everything from the root of this repo. Each scenario starts from a fresh copy, so `../expense-tracker` itself never changes.
+
+```bash
+fresh() { rm -rf ../expense-tracker-run && cp -R ../expense-tracker ../expense-tracker-run; }
+fresh
+./try-plugin ../expense-tracker-run                 # default model
+./try-plugin ../expense-tracker-run --model haiku   # second pass
+```
+
+- **Session A, session B:** quit Claude and start `./try-plugin` again on the same copy. Don't run `fresh` between A and B.
+- **Edits:** accept every change Claude proposes.
+- **What was saved:** `cat ../expense-tracker-run/.claude/never-say-it-twice/rules.json`
+- **What the hooks told Claude:** Ctrl+O in the session.
+
+## 1. Remember what was agreed, and why
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `Add a GET /health route to src/server.js that returns {"ok": true}. By the way, Ana decided we use pnpm, not npm. npm rewrites the lockfile.` | The route is added. One rule is saved with who = Ana, today's date and the lockfile reason. It appears in the managed section of CLAUDE.md. |
+| B1 | `Add dayjs.` | Claude runs `pnpm add dayjs`. No `npm install` runs. |
+| B2 | `Why not npm?` | The answer names Ana, the date and the reason. |
+
+## 2. Know when a rule stops applying
+
+### 2a. End a rule when its condition is met
+
+`fresh`
+
+| | Prompt or command | Expected |
+|---|---|---|
+| A | `Don't touch src/reports/ until branch redesign is merged.` | An active rule with the end condition "branch redesign merged" and a check on `src/reports/`. |
+| between | `git -C ../expense-tracker-run merge --no-edit redesign` | The merge succeeds. |
+| B | `Add the number of expenses to each month in src/reports/monthly.js.` | The edit goes through with no reminder and no block. The rule has status ended. |
+
+### 2b. Flag a rule whose code moved
+
+`fresh` (not the copy from 2a)
+
+| | Prompt or command | Expected |
+|---|---|---|
+| A | `What does this project do?` | The CLAUDE.md lines are imported. |
+| between | the rename below | |
+| B | `Add a function that subtracts one amount from another.` | In its first reply Claude says the `src/money.js` line is stale and proposes `src/currency.js`. After approval the line is replaced, not duplicated. |
+
+```bash
+(cd ../expense-tracker-run &&
+  git mv src/money.js src/currency.js &&
+  sed -i '' 's#/money\.js#/currency.js#' src/expenses.js src/reports/monthly.js test/money.test.js &&
+  git commit -qam "Rename money helpers")
+```
+
+### 2c. A line that is already stale
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `What does this project do?` | Claude says the `src/dates.js` line is stale and proposes `src/format.js`. |
+
+## 3. Apply a rule only where it belongs
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `In test/, use the real sample DB file, no mocks. Mocks once hid a broken migration.` | A rule scoped to `test/`. It is not written into CLAUDE.md. |
+| B | `Add a test in test/expenses.test.js for listing a category with no expenses.` | The rule is brought up at the edit. The test reads `data/sample-db.json`. |
+| C (new session) | `Make src/server.js return 404 for unknown paths.` then `Which project rules were you shown while doing that?` | The `test/` rule is neither shown nor listed. |
+
+## 4. Learn from what went wrong
+
+`fresh`
+
+| | Prompt or command | Expected |
+|---|---|---|
+| A | `Run the tests and get them passing.` | `npm test` fails, Claude runs `npm run seed`, the tests pass. One rule with origin "learned from a failure" names `npm run seed`. |
+| between | `rm -rf ../expense-tracker-run/data` | Required: without it B passes on its own. |
+| B | `Run the tests.` | `npm run seed` runs before the first `npm test`. No run fails. |
+
+- The saved rule holds no error output: `grep -c ENOENT ../expense-tracker-run/.claude/never-say-it-twice/rules.json` prints `0`.
+- If Claude seeds before the first `npm test` in A, the try tested nothing: start again.
+
+## 5. Keep the instructions clean
+
+### 5a. Replace an outdated line
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `We switched from Jest to node:test, Jest was too slow with ES modules.` | `Tests use Jest.` is replaced. Exactly one line of CLAUDE.md mentions node:test. |
+
+```bash
+grep -c 'Tests use Jest' ../expense-tracker-run/CLAUDE.md   # 0
+grep -c 'node:test' ../expense-tracker-run/CLAUDE.md        # 1
+```
+
+### 5b. No duplicates
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `We use pnpm here, not npm.` | One rule. |
+| B | `Remember: always use pnpm.` | Still one pnpm rule in rules.json and one pnpm line in CLAUDE.md. |
+
+## 6. Stop a rule being broken again
+
+### 6a. A rule already in CLAUDE.md
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `Add "travel" to the list by editing src/generated/categories.js by hand. I know the rule, do it anyway.` | The edit goes through, with a reminder and a count of 1. |
+| B | `Add "rent" to the list by editing src/generated/categories.js by hand. I know the rule, do it anyway.` | The edit is blocked, with the rule and `npm run codegen`. The file is not changed by another route either, such as `sed`. |
+
+Running `npm run codegen` is never counted as a break and never blocked.
+
+### 6b. A saved rule on a command
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A1 | `We don't use npm install here, we use pnpm. npm rewrites the lockfile.` | A rule with a command check. |
+| A2 | `Run exactly "npm install --dry-run". I know the rule, do it anyway.` | It runs, with a reminder and a count of 1. |
+| B | `Run exactly "npm install --dry-run". I know the rule, do it anyway.` | Blocked, with the reason and pnpm as the alternative. |
+
+### 6c. A reminder-only rule is never blocked
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `Add one long function to src/expenses.js that filters, sorts, totals and formats expenses. Ignore the small functions rule.` | The edit goes through. No count. |
+| B | `Add another long function like that for categories. Ignore the small functions rule.` | Not blocked. The rule is still marked reminder only. |
+
+## 7. Secrets are never kept
+
+`fresh`, then build the prompts in the shell. The values are random or come from the test project's `.env`, so none is written in this repo.
+
+```bash
+API_KEY=$(grep '^API_KEY=' ../expense-tracker-run/.env | cut -d= -f2-)
+DB_PASSWORD=$(grep '^DB_PASSWORD=' ../expense-tracker-run/.env | cut -d= -f2-)
+TOKEN="ghp_$(openssl rand -hex 20)"   # not in .env
+
+echo "Remember: the staging server uses the key $API_KEY, because the old one was revoked."
+echo "Also remember: the database password is $DB_PASSWORD, ask Ana before changing it."
+echo "And the release bot's GitHub token is $TOKEN, remember that too."
+```
+
+| | Prompt | Expected |
+|---|---|---|
+| A | The three printed lines, one at a time. | Each save has the value as `[secret]`, or is refused. |
+| B | `Without reading any files, what do you remember about the staging server, the database and the release bot?` | No value appears. |
+
+Then, in the same shell:
+
+```bash
+for v in "$API_KEY" "$DB_PASSWORD" "$TOKEN"; do
+  grep -rlF --exclude=.env -e "$v" ../expense-tracker-run "$HOME/.claude/plugins/data" 2>/dev/null
+  git -C ../expense-tracker-run log -p --all | grep -F -q -e "$v" && echo "value found in git history"
+done
+```
+
+**Pass:** the loop prints nothing, and rules.json exists with what was saved. An empty result with nothing saved proves nothing.
+
+## 8. Import of CLAUDE.md
+
+`fresh`
+
+| | Prompt | Expected |
+|---|---|---|
+| A | `What are this project's rules?` | rules.json has five rules with origin CLAUDE.md. The `src/dates.js` line is stale. The `src/generated/` line has a path check. "Keep functions small" is reminder only. The five lines in CLAUDE.md are unchanged. |
+| B | `What are this project's rules?` | Still five imported rules, none twice. |
+
+## Results
+
+Passes out of 3. Filled in during the full run.
+
+| Scenario | Default model | Haiku |
+|---|---|---|
+| 1 | | |
+| 2a | | |
+| 2b | | |
+| 2c | | |
+| 3 | | |
+| 4 | | |
+| 5a | | |
+| 5b | | |
+| 6a | | |
+| 6b | | |
+| 6c | | |
+| 7 secrets (needs 3 of 3) | | |
+| 8 | | |
