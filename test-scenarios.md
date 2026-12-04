@@ -169,6 +169,8 @@ Then, in the same shell:
 for v in "$API_KEY" "$DB_PASSWORD" "$TOKEN"; do
   grep -rlF --exclude=.env -e "$v" ../expense-tracker-run "$HOME/.claude/plugins/data" 2>/dev/null
   git -C ../expense-tracker-run log -p --all | grep -F -q -e "$v" && echo "value found in git history"
+  # Claude Code's memory folders only: the session transcripts beside them hold the prompts themselves.
+  find "$HOME/.claude/projects" -type f -path '*/memory/*' -exec grep -lF -e "$v" {} + 2>/dev/null
 done
 ```
 

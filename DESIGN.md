@@ -93,6 +93,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 4. **Job 1: remember.** SessionStart brief, the save reminder, `who` from the remark, and the managed CLAUDE.md section.
    **Done when:** scenario 1 passes in `./try-plugin ../expense-tracker-run`.
    - Secret protection: the text the hooks give Claude says never to store a secret anywhere: not in CLAUDE.md, not in `rules.json`, not in Claude Code's own memory folder.
+   - Run scenario 7 here too. It searches the memory folders as well as the project and the plugin data.
 5. **Job 6: block, plus CLAUDE.md import.** Break detection as defined above.
    **Done when:** scenario 6 passes, both for a saved rule and for the CLAUDE.md "never" line, and a reminder-only rule is never blocked.
    - In "never edit X, run Y", only X is blocked, never Y.
