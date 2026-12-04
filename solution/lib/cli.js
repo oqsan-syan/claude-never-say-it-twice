@@ -16,8 +16,8 @@ Options (repeat the ones marked +):
   --origin said|failure|claude-md
   --path '<glob>' +       only applies to these files
   --keyword '<word>' +    brought up when a prompt has this word
-  --deny-path '<glob>' +  these files must not be written
-  --deny-command '<regex>'  this Bash command must not run
+  --deny-path '<glob>' +  these files must not be written (recorded; nothing is blocked yet)
+  --deny-command '<regex>'  this Bash command must not run (recorded; nothing is blocked yet)
   --instead '<command>' + what to run instead
   --until branch-merged:<branch> | file-exists:<path> | file-gone:<path> | date:YYYY-MM-DD
   --ref '<path>' +        a path the rule names
@@ -129,7 +129,7 @@ function describe(rule) {
   if (rule.check) {
     const denied = [...rule.check.paths, rule.check.command && `command /${rule.check.command}/`].filter(Boolean);
     const instead = rule.check.instead.length ? `; instead: ${rule.check.instead.join(', ')}` : '';
-    lines.push(`    blocks: ${denied.join(', ')}${instead} (broken ${rule.breaks} times)`);
+    lines.push(`    forbids: ${denied.join(', ')}${instead} (recorded only: nothing is blocked yet)`);
   } else {
     lines.push('    reminder only');
   }

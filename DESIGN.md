@@ -95,17 +95,22 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
    - It also leaves ordinary rules unchanged: file paths, branch names, commit hashes, package names and commands.
 4. **Job 1: remember.** SessionStart brief, the save reminder, `who` from the remark, and the managed CLAUDE.md section.
    **Done when:** scenario 1 passes in `./try-plugin ../expense-tracker-run`.
-   - Secret protection: the text the hooks give Claude says never to store a secret anywhere: not in CLAUDE.md, not in `rules.json`, not in Claude Code's own memory folder.
+   - Secret protection: the text the hooks give Claude says never to store a secret anywhere: not in CLAUDE.md, not in `rules.json`, not in Claude Code's own memory folder. The rest of the remark is still saved, with `[secret]` where the value was.
+   - Until step 6, the session brief also shows rules limited only by keywords.
    - Run scenario 7 here too. It searches the memory folders as well as the project and the plugin data.
 5. **Job 6: block, plus CLAUDE.md import.** Break detection as defined above.
    **Done when:** scenario 6 passes, both for a saved rule and for the CLAUDE.md "never" line, and a reminder-only rule is never blocked.
    - In "never edit X, run Y", only X is blocked, never Y.
+   - Checks must be as narrow as the rule: for "use pnpm, not npm", `npm install` and `npm add` are forbidden, not `npm test` or `npm run`. Test this on both models.
+   - Until blocking works, nothing may say it does. When it does, remove that wording from the brief, `nsit` output and `nsit help`.
    - A blocked path must also not be writable through Bash (`sed`, redirects and similar).
    - Secret protection: block a write that holds a secret (checked with the gate) into CLAUDE.md, `.claude/` or Claude Code's memory folder. The gate only covers what goes through `nsit`.
 6. **Job 3: scope.** **Done when:** scenario 3 passes, and the rule is absent when editing `src/`.
    - Show scoped rules on Read of a matching file too, not only on edits: hook text arrives after the call is written.
+   - Once keyword rules are brought up by the prompt, decide whether the session brief still lists them.
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.
    **Done when:** scenario 5 passes, and CLAUDE.md has no Jest line and no duplicate.
+   - Don't change an existing CLAUDE.md line unless the new rule contradicts it.
 8. **Job 4: learn from failure.** PostToolUseFailure, then success, then a lesson.
    **Done when:** scenario 4 passes, and the saved lesson holds no error output.
    - Scenario 4 only counts if the first test run fails.
@@ -140,11 +145,10 @@ Extensions only after step 11.
 - `deny` blocks Bash and Write, even with the tool in `--allowedTools`, and wins over another hook's `allow`. Claude sees `PreToolUse:<tool> hook error: <reason>`.
 - `additionalContext` from PreToolUse reaches Claude, but only **with the tool result**, after Claude has written the call. A rule meant to shape an edit must also come on Read.
 
-## Found in the step 4 headless runs (not fixed yet)
-- **Step 5:** the default model wrote check regexes that match every `npm` command, which would also block `npm test` and `npm run codegen`. Haiku wrote no check at all.
-- **Step 6:** the default model sometimes adds `--keyword` when the person set no limit. Until keyword matching exists, such a rule is not brought up in a new session. `nsit update` also can't remove a scope.
-- **Secrets:** Haiku sometimes saves nothing from a remark that holds a secret, instead of saving the rest with `[secret]`.
-- **Job 5:** after "use pnpm, not npm", the default model sometimes changes `npm run codegen` in the CLAUDE.md line to `pnpm run codegen`.
+## Found in the step 4 headless runs
+- **Step 5:** the default model wrote check regexes that match every `npm` command. Haiku wrote no check at all.
+- **Step 6:** the default model sometimes adds `--keyword` when the person set no limit, so the brief shows keyword-only rules for now. `nsit update` also can't remove a scope.
+- **Step 7:** after "use pnpm, not npm", the default model sometimes changes `npm run codegen` in a CLAUDE.md line to `pnpm run codegen`.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.
