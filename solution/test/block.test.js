@@ -1,0 +1,341 @@
+// Step 5: CLAUDE.md import, break detection, counting and blocking, and the guards around them.
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { run } = require('../lib/cli.js');
+const { STORE, openStore } = require('../lib/store.js');
+const { items, spotCheck } = require('../lib/claude-md.js');
+const { commandProblem } = require('../lib/checks.js');
+const { fake, env, project } = require('../fixtures.js');
+
+const OURS = `# expense-tracker
+
+- Money helpers live in \`src/money.js\`.
+- Format dates with the helpers in \`src/dates.js\`.
+- Never edit \`src/generated/\`, run \`npm run codegen\`.
+- Tests use Jest.
+- Keep functions small.
+`;
+
+function nsit(root, ...args) {
+  const out = [];
+  run(args, root, (line) => out.push(line), (line) => out.push(line));
+  return out.join('\n');
+}
+
+function hook(name, input) {
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'hooks', name)], {
+    input: typeof input === 'string' ? input : JSON.stringify(input),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout ? JSON.parse(result.stdout) : null;
+}
+
+const start = (root) => hook('session-start.js', { cwd: root, source: 'startup', hook_event_name: 'SessionStart' }).hookSpecificOutput.additionalContext;
+const call = (root, tool_name, tool_input) => ({ cwd: root, tool_name, tool_input });
+const pre = (root, tool, input) => hook('pre-tool-use.js', { ...call(root, tool, input), hook_event_name: 'PreToolUse' });
+const post = (root, tool, input) => hook('post-tool-use.js', { ...call(root, tool, input), hook_event_name: 'PostToolUse' });
+const decision = (output) => output?.hookSpecificOutput?.permissionDecision || 'none';
+const bash = (command) => ['Bash', { command }];
+const edit = (root, file) => ['Edit', { file_path: path.join(root, file), old_string: 'a', new_string: 'b' }];
+
+// Runs an action as Claude Code would: Pre, then (if not denied) Post.
+function attempt(root, [tool, input]) {
+  const before = pre(root, tool, input);
+  if (decision(before) === 'deny') return { blocked: true, reason: before.hookSpecificOutput.permissionDecisionReason };
+  const after = post(root, tool, input);
+  return { blocked: false, decision: decision(before), after };
+}
+
+function testProject() {
+  const root = project({ claudeMd: OURS });
+  fs.mkdirSync(path.join(root, 'src', 'generated'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'generated', 'categories.js'), 'export default [];\n');
+  fs.writeFileSync(path.join(root, 'src', 'expenses.js'), '\n');
+  start(root);
+  return root;
+}
+
+const rules = (root) => openStore(root).rules;
+const byText = (root, part) => rules(root).find((rule) => rule.text.includes(part));
+
+// --- reading CLAUDE.md ---
+
+test('our CLAUDE.md: five rules, the generated/ line with a path check and codegen as the right way', () => {
+  const root = testProject();
+  const imported = rules(root).filter((rule) => rule.origin === 'claude-md');
+  assert.equal(imported.length, 5);
+  const generated = byText(root, 'src/generated/');
+  assert.deepEqual(generated.check, { paths: ['src/generated/'], command: null, instead: ['npm run codegen'] });
+  assert.equal(byText(root, 'Keep functions small').check, null);
+  assert.equal(byText(root, 'Tests use Jest').check, null);
+  assert.deepEqual(byText(root, 'money.js').refs, ['src/money.js']);
+  assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), OURS, 'CLAUDE.md is not changed');
+
+  start(root);
+  start(root);
+  assert.equal(rules(root).filter((rule) => rule.origin === 'claude-md').length, 5, 'never imported twice');
+});
+
+test('a messy CLAUDE.md: headings, code, comments, tables, tags and blank lines are skipped', () => {
+  const content = fs.readFileSync(path.join(__dirname, 'fixtures', 'messy-CLAUDE.md'), 'utf8');
+  const expected = [
+    'This repo is the billing service. It talks to the ledger over gRPC and never to the database of another team.',
+    'Do not modify `db/migrations/` or `db/schema.sql`; use `make migrate`.',
+    'Never run `git push --force` on main.',
+    'Prices are integers in cents, never floats.',
+    'Every endpoint needs a test.',
+    'Use the `Money` type for amounts.',
+    'Nested: convert at the edge only.',
+    "Don't call the ledger from a request handler.",
+    'Feature flags live in `config/flags.yaml`.',
+    'Logs go to stdout.',
+    'Keep functions under 40 lines. Prefer early returns.',
+  ];
+  assert.deepEqual(items(content).map((item) => item.text), expected);
+  assert.deepEqual(items(content.replace(/\n/g, '\r\n')).map((item) => item.text), expected, 'CRLF');
+
+  const root = project({ claudeMd: content });
+  start(root);
+  const imported = rules(root).filter((rule) => rule.origin === 'claude-md');
+  assert.equal(imported.length, expected.length);
+  assert.ok(!imported.some((rule) => /pnpm|v1 API|vendor|bootstrap|Nested fence|make reset-db/.test(rule.text)));
+  const migrations = imported.find((rule) => rule.text.includes('db/migrations/'));
+  assert.deepEqual(migrations.check, { paths: ['db/migrations/', 'db/schema.sql'], command: null, instead: ['make migrate'] });
+  assert.equal(imported.find((rule) => rule.text.includes('push --force')).check.command, '^git\\s+push\\s+--force\\b');
+});
+
+test('spot checks: only what the line forbids, never the command it says to run, nothing too broad', () => {
+  assert.equal(spotCheck("Don't use `npm`, use `pnpm`."), null, '^npm would also stop npm test');
+  assert.equal(spotCheck('Never edit `**`.'), null);
+  assert.equal(spotCheck('Run `npm run codegen` after changing the schema.'), null);
+  assert.deepEqual(spotCheck('Never run `npm publish`, use `make release`.'), { paths: [], command: '^npm\\s+publish\\b', instead: ['make release'] });
+  assert.deepEqual(spotCheck('Never hand-edit files in `src/generated/`.').paths, ['src/generated/']);
+});
+
+test('a line removed from CLAUDE.md ends its rule; a reworded line keeps the count', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  const file = path.join(root, 'CLAUDE.md');
+  fs.writeFileSync(file, OURS.replace('run `npm run codegen`.', 'run `npm run codegen` instead.'));
+  start(root);
+  const reworded = byText(root, 'instead.');
+  assert.equal(reworded.breaks, 1);
+  assert.equal(attempt(root, edit(root, 'src/generated/categories.js')).blocked, true);
+
+  fs.writeFileSync(file, OURS.replace(/^- Never edit.*\n/m, ''));
+  start(root);
+  assert.equal(rules(root).filter((rule) => rule.text.includes('src/generated/') && rule.status === 'active').length, 0);
+  assert.equal(attempt(root, edit(root, 'src/generated/categories.js')).blocked, false);
+});
+
+// --- counting and blocking ---
+
+test('a path rule: the first edit goes through and is counted, the next is blocked, codegen never', () => {
+  const root = testProject();
+  const id = byText(root, 'src/generated/').id;
+  const first = attempt(root, edit(root, 'src/generated/categories.js'));
+  assert.equal(first.blocked, false);
+  assert.equal(first.decision, 'none', 'the normal permission prompt applies');
+  assert.match(first.after.hookSpecificOutput.additionalContext, new RegExp(`broke rule ${id} .*Counted 1\\. From now on it is blocked.*npm run codegen`));
+  assert.match(first.after.systemMessage, /Next time it is blocked/);
+  assert.equal(byText(root, 'src/generated/').breaks, 1);
+
+  const second = attempt(root, edit(root, 'src/generated/categories.js'));
+  assert.equal(second.blocked, true);
+  assert.match(second.reason, new RegExp(`rule ${id} "Never edit .src/generated/., run .npm run codegen.\\." \\(from CLAUDE\\.md\\)`));
+  assert.match(second.reason, /The right way: `npm run codegen`/);
+  assert.match(second.reason, /ask you to end it or make it a reminder only/);
+  assert.match(second.reason, /Claude Code asks them to approve/);
+  assert.doesNotMatch(second.reason, /(person|they) (can|should) run/);
+
+  for (const ok of ['npm run codegen', 'cat src/generated/categories.js', 'grep travel src/generated/*.js', 'ls src/generated', 'git diff src/generated', 'npm test']) {
+    assert.equal(attempt(root, bash(ok)).blocked, false, ok);
+  }
+  assert.equal(attempt(root, edit(root, 'src/expenses.js')).blocked, false);
+  assert.equal(attempt(root, ['Read', { file_path: path.join(root, 'src/generated/categories.js') }]).blocked, false);
+  assert.equal(byText(root, 'src/generated/').breaks, 1, 'none of those counted');
+});
+
+test('a blocked path cannot be written through Bash either', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  const routes = [
+    "sed -i '' 's/a/b/' src/generated/categories.js",
+    'echo "x" >> src/generated/categories.js',
+    'cat > src/generated/new.js <<EOF\nexport default 1;\nEOF',
+    'cp src/expenses.js src/generated/',
+    'cd src && rm -rf generated',
+    'rm -rf src',
+    `node -e "require('fs').writeFileSync('src/generated/x.js', '')"`,
+    'perl -pi -e s/a/b/ src/generated/*.js',
+    `bash -c 'tee src/generated/categories.js < /dev/null'`,
+    `printf x > ${path.join(root, 'src/generated/abs.js')}`,
+  ];
+  for (const command of routes) assert.equal(attempt(root, bash(command)).blocked, true, command);
+  assert.equal(attempt(root, ['Write', { file_path: path.join(root, 'src/generated/other.js'), content: 'x' }]).blocked, true);
+});
+
+test('symlinks and letter case do not get around a path rule', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  fs.symlinkSync(path.join(root, 'src', 'generated'), path.join(root, 'gen'));
+  assert.equal(attempt(root, edit(root, 'gen/categories.js')).blocked, true);
+  if (process.platform === 'darwin') assert.equal(attempt(root, edit(root, 'src/Generated/categories.js')).blocked, true);
+});
+
+test('a command rule blocks only the forbidden commands, in any position', () => {
+  const root = testProject();
+  const out = nsit(root, 'add', "We don't use npm install here, we use pnpm.", '--deny-command', '^npm (i|install|add)\\b', '--instead', 'pnpm install');
+  assert.match(out, /first break is allowed with a warning/);
+  const first = attempt(root, bash('npm install --dry-run'));
+  assert.equal(first.blocked, false);
+  assert.match(first.after.hookSpecificOutput.additionalContext, /Counted 1/);
+
+  for (const command of ['npm install --dry-run', 'cd app && npm i dayjs', 'FOO=1 npm add x | tail', "bash -c 'npm add x'", 'echo $(npm install)']) {
+    const result = attempt(root, bash(command));
+    assert.equal(result.blocked, true, command);
+    assert.match(result.reason, /The right way: `pnpm install`/);
+  }
+  for (const command of ['npm test', 'npm run seed', 'npm run codegen', 'pnpm add dayjs', 'pnpm install', 'echo "npm install"', 'grep "npm install" README.md']) {
+    assert.equal(attempt(root, bash(command)).blocked, false, command);
+  }
+});
+
+test('a failed command that broke a rule still counts', () => {
+  const root = testProject();
+  nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '^npm (i|install|add)\\b');
+  const input = { ...call(root, 'Bash', { command: 'npm install' }), hook_event_name: 'PostToolUseFailure' };
+  const out = hook('post-tool-use.js', input);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'PostToolUseFailure');
+  assert.equal(byText(root, 'pnpm').breaks, 1);
+});
+
+test('a reminder-only rule is never counted or blocked', () => {
+  const root = testProject();
+  for (let i = 0; i < 3; i++) assert.equal(attempt(root, edit(root, 'src/expenses.js')).blocked, false);
+  assert.equal(byText(root, 'Keep functions small').breaks, 0);
+  assert.match(nsit(root, 'list'), /Keep functions small\.\n.*\n\s+reminder only/);
+});
+
+test('nsit refuses checks broader than the rule', () => {
+  const root = testProject();
+  for (const regex of ['^npm', '\\bnpm\\b', 'npm', '.*', '^(npm|pnpm)']) {
+    assert.match(nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', regex), /too broad/, regex);
+  }
+  assert.match(nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '^npm (i|install|add)\\b', '--instead', 'npm install'), /too broad: it also matches `npm install`/);
+  assert.match(nsit(root, 'add', 'Never touch anything.', '--deny-path', '**'), /too broad/);
+  // A rule that names npm test may forbid it.
+  assert.match(nsit(root, 'add', 'Never run npm test, use make test.', '--deny-command', '^npm test\\b'), /Saved/);
+  assert.equal(commandProblem('^npm (i|install|add)\\b', 'Use pnpm, not npm.'), null);
+});
+
+// --- undoing a block: only with the person's approval ---
+
+test('ending or loosening a rule with a check asks the person; other nsit calls run without asking', () => {
+  const root = testProject();
+  nsit(root, 'add', 'Releases happen on Tuesdays.');
+  const checked = byText(root, 'src/generated/').id;
+  const plain = byText(root, 'Tuesdays').id;
+  for (const command of [`nsit end ${checked}`, `nsit update ${checked} --reminder-only`, `nsit update ${checked} --reset-count`, `nsit update ${checked} --deny-path 'x/'`, `nsit end ${checked} && echo ok`]) {
+    const out = pre(root, ...bash(command));
+    assert.equal(decision(out), 'ask', command);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Only the person can approve/);
+  }
+  for (const command of [`nsit end ${plain}`, `nsit update ${checked} --why 'it is generated'`, "nsit add 'Use dayjs.'", 'nsit list']) {
+    assert.equal(decision(pre(root, ...bash(command))), 'allow', command);
+  }
+});
+
+test('--reminder-only and --reset-count do what they say', () => {
+  const root = testProject();
+  const id = byText(root, 'src/generated/').id;
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  assert.match(nsit(root, 'update', id, '--reset-count'), /not broken yet/);
+  assert.equal(attempt(root, edit(root, 'src/generated/categories.js')).blocked, false);
+  assert.match(nsit(root, 'update', id, '--reminder-only'), /reminder only/);
+  for (let i = 0; i < 2; i++) assert.equal(attempt(root, edit(root, 'src/generated/categories.js')).blocked, false);
+});
+
+test('rules.json cannot be changed by hand without the person being asked', () => {
+  const root = testProject();
+  const store = path.join(root, STORE);
+  const asks = [
+    ['Edit', { file_path: store, old_string: '"breaks": 1', new_string: '"breaks": 0' }],
+    ['Write', { file_path: store, content: '{"version":1,"rules":[]}' }],
+    bash(`echo '{}' > ${STORE}`),
+    bash(`node -e "require('fs').writeFileSync('${STORE}', '{}')"`),
+    bash(`jq '.rules=[]' ${STORE} > /tmp/r.json && mv /tmp/r.json ${STORE}`),
+    bash('rm -rf .claude'),
+    bash(`git checkout -- ${STORE}`),
+  ];
+  for (const [tool, input] of asks) {
+    const out = pre(root, tool, input);
+    assert.equal(decision(out), 'ask', JSON.stringify(input));
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /the person must approve it/);
+  }
+  assert.equal(decision(pre(root, ...bash(`cat ${STORE}`))), 'none');
+});
+
+test('removing or rewording the CLAUDE.md line behind a check asks the person', () => {
+  const root = testProject();
+  const file = path.join(root, 'CLAUDE.md');
+  const line = '- Never edit `src/generated/`, run `npm run codegen`.\n';
+  const removes = pre(root, 'Edit', { file_path: file, old_string: line, new_string: '' });
+  assert.equal(decision(removes), 'ask');
+  assert.match(removes.hookSpecificOutput.permissionDecisionReason, /removes or rewords the CLAUDE\.md line behind rule/);
+  assert.equal(decision(pre(root, 'Write', { file_path: file, content: '# expense-tracker\n' })), 'ask');
+  assert.equal(decision(pre(root, ...bash("sed -i '' '/generated/d' CLAUDE.md"))), 'ask');
+  // Other changes to CLAUDE.md are not the plugin's business.
+  assert.equal(decision(pre(root, 'Edit', { file_path: file, old_string: '- Tests use Jest.\n', new_string: '- Tests use node:test.\n' })), 'none');
+});
+
+// --- secrets written by hand ---
+
+test('a secret written into CLAUDE.md, .claude/ or a memory folder is blocked; elsewhere it is not our call', () => {
+  const root = testProject();
+  const memory = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nsit-home-')), '.claude', 'projects', 'x', 'memory', 'notes.md');
+  const cases = [
+    ['Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '- Tests use Jest.', new_string: `- Tests use Jest. Token: ${fake.github}` }],
+    ['Write', { file_path: memory, content: `The database password is ${env.DB_PASSWORD}.` }],
+    ['Write', { file_path: path.join(root, '.claude', 'notes.md'), content: `key ${env.API_KEY}` }],
+    bash(`echo "deploy key ${fake.stripe}" >> CLAUDE.md`),
+  ];
+  for (const [tool, input] of cases) {
+    const out = pre(root, tool, input);
+    assert.equal(decision(out), 'deny', JSON.stringify(input).slice(0, 80));
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Write \[secret\] where the value is/);
+    assert.doesNotMatch(out.hookSpecificOutput.permissionDecisionReason, new RegExp(`${fake.github}|${env.DB_PASSWORD}|${env.API_KEY}`));
+  }
+  assert.equal(decision(pre(root, 'Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '- Tests use Jest.', new_string: '- Tests use Jest. The token is [secret].' })), 'none');
+  assert.equal(decision(pre(root, 'Write', { file_path: path.join(root, 'src', 'config.js'), content: `const port = ${env.PORT};` })), 'none');
+});
+
+// --- when something goes wrong, nothing is blocked ---
+
+test('a broken rules.json or bad input blocks nothing and never exits with the blocking code', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  fs.writeFileSync(path.join(root, STORE), '{ not json');
+  assert.equal(decision(pre(root, ...edit(root, 'src/generated/categories.js'))), 'none');
+  assert.equal(hook('post-tool-use.js', { ...call(root, ...edit(root, 'src/generated/categories.js')), hook_event_name: 'PostToolUse' }).systemMessage.includes('could not be counted'), true);
+
+  const garbage = hook('pre-tool-use.js', 'this is not json');
+  assert.match(garbage.systemMessage, /rule check skipped/);
+  assert.equal(garbage.hookSpecificOutput, undefined);
+});
+
+// --- what Claude is told ---
+
+test('nothing says blocking does not work any more, and the brief lists the rules with a check', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  const text = [start(root), nsit(root, 'help'), nsit(root, 'list'), nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '^npm (i|install|add)\\b')].join('\n');
+  assert.doesNotMatch(text, /nothing is blocked yet|does not work yet|stops nothing/);
+  assert.match(start(root), /Rules with a check:\n- r\d+ Never edit `src\/generated\/`, run `npm run codegen`\. \(from CLAUDE\.md; broken 1 time, now blocked\)/);
+  assert.match(start(root), /Never edit \.claude\/never-say-it-twice\/rules\.json yourself/);
+});

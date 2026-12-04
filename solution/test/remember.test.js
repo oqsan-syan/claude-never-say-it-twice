@@ -73,14 +73,6 @@ test('a rule limited only by a keyword is still in the brief, with its topic', (
   assert.doesNotMatch(brief(root), /apply only to certain files/);
 });
 
-test('nothing claims to block while blocking does not work', () => {
-  const root = project();
-  const out = nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '\\bnpm (i|install|add)\\b');
-  assert.match(out, /nothing is blocked yet/);
-  assert.doesNotMatch(out + nsit(root, 'list'), /blocks:/);
-  assert.match(brief(root), /Never tell the person that anything is or will be blocked/);
-});
-
 test('the brief says how to save, never to store secrets, and who agreed what and why', () => {
   const root = project();
   assert.match(brief(root), /nsit add/);

@@ -3,6 +3,7 @@ const { MARK } = require('./secrets.js');
 const { ORIGINS, UNTIL_TYPES, openStore, cleanRule, saysSomething, gitUser, today } = require('./store.js');
 const { isSameRule, isRelated, relatedLines } = require('./similar.js');
 const { sectionChange } = require('./section.js');
+const { commandProblem, pathProblem } = require('./checks.js');
 
 const HELP = `nsit: the rules agreed in this project
 
@@ -16,12 +17,18 @@ Options (repeat the ones marked +):
   --origin said|failure|claude-md
   --path '<glob>' +       only applies to these files
   --keyword '<word>' +    brought up when a prompt has this word
-  --deny-path '<glob>' +  these files must not be written (recorded; nothing is blocked yet)
-  --deny-command '<regex>'  this Bash command must not run (recorded; nothing is blocked yet)
-  --instead '<command>' + what to run instead
+  --deny-path '<glob>' +  these files must not be written
+  --deny-command '<regex>'  this Bash command must not run. It matches from the start of
+                          each command, and only the forbidden ones: '^npm (i|install|add)\\b'
+  --instead '<command>' + what to run instead (never blocked)
+  --reminder-only         (update) drop the check: never counted or blocked again
+  --reset-count           (update) back to 0 breaks: the next one is a warning again
   --until branch-merged:<branch> | file-exists:<path> | file-gone:<path> | date:YYYY-MM-DD
   --ref '<path>' +        a path the rule names
   --new                   save even though a similar rule exists
+
+A rule with a check: the first break goes through and is counted, later ones are blocked.
+Ending or loosening such a rule asks the person first.
 
 Put values in single quotes. Never include a password, key or token.`;
 
@@ -40,7 +47,7 @@ const FLAGS = {
   '--ref': 'refs',
 };
 const REPEATED = ['paths', 'keywords', 'denyPaths', 'instead', 'refs'];
-const SWITCHES = { '--new': 'asNew', '--all': 'all' };
+const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount' };
 
 class Refused extends Error {}
 
@@ -95,13 +102,6 @@ function fieldsFrom(options) {
     fields.origin = options.origin;
   }
   if (options.until !== undefined) fields.until = parseUntil(options.until);
-  if (options.denyCommand !== undefined) {
-    try {
-      new RegExp(options.denyCommand);
-    } catch {
-      throw new Refused('--deny-command is not a valid regular expression.');
-    }
-  }
   if (options.paths || options.keywords) fields.where = { paths: options.paths, keywords: options.keywords };
   if (options.denyPaths || options.denyCommand !== undefined || options.instead) {
     fields.check = { paths: options.denyPaths, command: options.denyCommand, instead: options.instead };
@@ -110,11 +110,27 @@ function fieldsFrom(options) {
   return fields;
 }
 
+// A check must be as narrow as its rule.
+function guard(fields, text, current) {
+  if (!fields.check) return;
+  const instead = fields.check.instead || current?.instead || [];
+  for (const glob of fields.check.paths || []) {
+    const problem = pathProblem(glob);
+    if (problem) throw new Refused(`Not saved: --deny-path '${glob}' is too broad: ${problem}. Name only the files the rule forbids.`);
+  }
+  if (fields.check.command !== undefined) {
+    const problem = commandProblem(fields.check.command, text, instead);
+    if (problem) {
+      throw new Refused(`Not saved: the --deny-command is too broad: ${problem}. It is matched from the start of each command; make it match only what the rule forbids, e.g. '^npm (i|install|add)\\b' for "use pnpm, not npm".`);
+    }
+  }
+}
+
 function merge(rule, fields) {
   const kept = (part) => Object.fromEntries(Object.entries(part || {}).filter(([, value]) => value !== undefined));
   Object.assign(rule, fields, {
     where: { ...rule.where, ...kept(fields.where) },
-    check: fields.check ? { ...(rule.check || {}), ...kept(fields.check) } : rule.check,
+    check: fields.check === null ? null : fields.check ? { ...(rule.check || {}), ...kept(fields.check) } : rule.check,
     refs: [...new Set([...rule.refs, ...(fields.refs || []), ...pathsIn(fields.text || '')])],
   });
 }
@@ -129,7 +145,8 @@ function describe(rule) {
   if (rule.check) {
     const denied = [...rule.check.paths, rule.check.command && `command /${rule.check.command}/`].filter(Boolean);
     const instead = rule.check.instead.length ? `; instead: ${rule.check.instead.join(', ')}` : '';
-    lines.push(`    forbids: ${denied.join(', ')}${instead} (recorded only: nothing is blocked yet)`);
+    const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet: the first break is allowed with a warning';
+    lines.push(`    forbids: ${denied.join(', ')}${instead} (${state})`);
   } else {
     lines.push('    reminder only');
   }
@@ -139,8 +156,8 @@ function describe(rule) {
 
 function notes(store, rule, say) {
   if (JSON.stringify(rule).includes(MARK)) say(`A secret was hidden as ${MARK}. Don't store it anywhere else either.`);
-  if (!rule.check && /`|\/|\b(never|not|don't)\b/i.test(rule.text)) {
-    say(`It has no check, so it is reminder only. If it forbids a path or command, run: nsit update ${rule.id} --deny-path '<glob>' or --deny-command '<regex>'`);
+  if (!rule.check && /`|\/|\b(never|not|don't|no)\b/i.test(rule.text)) {
+    say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
   }
   const lines = relatedLines(store.root, rule);
   if (lines.length) {
@@ -160,10 +177,12 @@ function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
+  guard(fields, rest[0]);
   const candidate = cleanRule({ ...fields, refs }, store.clean);
   if (!saysSomething(candidate.text)) throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
 
-  const current = store.rules.filter((rule) => rule.status !== 'ended');
+  // Lines imported from CLAUDE.md are not compared here: relatedLines shows them, to be replaced in place.
+  const current = store.rules.filter((rule) => rule.status !== 'ended' && rule.origin !== 'claude-md');
   const same = current.find((rule) => isSameRule(rule, candidate));
   if (same) {
     delete fields.text; // keep the wording that is already there
@@ -197,6 +216,12 @@ function update(store, options, rest, say) {
   const rule = store.find(rest[0]);
   if (!rule || rest.length !== 1) throw new Refused('Give the id of one rule: nsit update <id> ... (see nsit list).');
   const fields = fieldsFrom(options);
+  guard(fields, fields.text ?? rule.text, rule.check);
+  if (options.reminderOnly) {
+    if (fields.check) throw new Refused('--reminder-only drops the check: give no --deny-path, --deny-command or --instead with it.');
+    fields.check = null;
+  }
+  if (options.resetCount) fields.breaks = 0;
   if (fields.text !== undefined && !saysSomething(store.clean(fields.text))) {
     throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
   }

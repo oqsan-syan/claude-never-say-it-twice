@@ -38,8 +38,16 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `nsit add`, `update` and `end` print the section when CLAUDE.md is out of date. If the person declines, the rule is still saved and still in the session brief, and SessionStart does not ask again.
 
 ### Rules the person already wrote in CLAUDE.md
-- **Import on SessionStart.** Each bullet or line outside the managed section becomes a rule with `origin: claude-md` and a `line` hash, so it is never imported twice. The text stays where it is in CLAUDE.md.
-- **Spot checks without a model call.** Paths in backticks become `refs`. "never / don't / do not" with a backticked path or command becomes a `check`.
+- **Import on SessionStart.** Each list item or paragraph outside the managed section becomes a rule with `origin: claude-md` and a `line` hash, so it is never imported twice. The text stays where it is in CLAUDE.md.
+  - Skipped: headings (`#` and underlined), code blocks (fenced and indented), HTML comments, tables, tag lines like `<rules>`, `@imports`, link definitions, images, horizontal rules, front matter and blank lines.
+  - A wrapped line continues its item. Emphasis is removed.
+  - The hash is taken after the secret gate, so it can't give a secret away.
+  - A line that is gone from CLAUDE.md ends its rule. A reworded line with the same check keeps the old count.
+  - `nsit add` doesn't compare a new rule with imported ones. It shows the CLAUDE.md line instead, to be replaced in place.
+- **Spot checks without a model call.** Paths in backticks become `refs`.
+  - "never / don't / do not / must not + edit, modify, touch, write…" before a backticked path becomes a path check.
+  - "never … run / use `cmd`" becomes a command check, but only if it passes the narrowness guard. "Don't use `npm`" stays reminder only.
+  - A backticked command after "run / use / instead" later in the line is the alternative, and is never blocked.
 - **Stale:** a ref that no longer exists, or a line whose hash changed. SessionStart tells Claude which line is stale and asks it to propose a replacement. The person approves the edit.
 - **Outdated:** when a new rule contradicts or repeats a CLAUDE.md line (same topic or ref, found by `nsit add`), `nsit` returns that line. Claude replaces the line with its Edit tool and does not add a new one. The person approves it.
 - **Broken again:** imported lines that have a `check` are counted and blocked like any other rule.
@@ -47,11 +55,31 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 ### Break detection (before the action runs)
 - A rule can be checked only if it has a `check`. It can have either or both:
   - `paths`: globs that must not be written. Matched against `tool_input.file_path` of Edit/Write/MultiEdit/NotebookEdit.
-  - `command`: a regex that must not run, e.g. `\bnpm (i|install|add)\b`. Matched against `tool_input.command` of Bash.
-  - Allowed-alternative commands, used in the reason.
-- **PreToolUse flow:**
-  - On a match with `breaks == 0`: let the action through. Add `additionalContext` that says "this breaks rule X (who, why). Counted 1. Next time it will be blocked." Set `breaks = 1`.
-  - On a match with `breaks >= 1`: `permissionDecision: "deny"` with `permissionDecisionReason` giving the rule, the reason and the right command.
+  - `command`: a regex that must not run, e.g. `^npm (i|install|add)\b`. Matched from the **start** of each simple command in `tool_input.command` of Bash, so `pnpm add` and `echo "npm install"` don't match.
+  - `instead`: allowed-alternative commands, used in the reason. A command that starts with one is never a break.
+- **Bash is split** into simple commands, as the shell would: `&&`, `||`, `;`, pipes, `$( )`, backticks, subshells, `bash -c '…'`, `eval`, `xargs`. Leading `VAR=1`, `sudo`, `env` and the like are dropped. Here-document bodies are skipped. `cd` changes the folder for the commands after it.
+- **A Bash command writes a path** when it redirects into it, or when a command that isn't read-only names it anywhere in its words, `node -e` scripts included. `rm`, `mv`, `cp`, `git checkout` and similar also count when they name a folder that holds it, such as `rm -rf src`. Read-only commands (`cat`, `grep`, `ls`, `git diff`, `sed` without `-i`, …) never count. Symlinks are resolved, and on macOS letter case is ignored.
+  - Not caught: a path built from pieces at run time, or a script that does the write.
+- **Narrowness guard** in `nsit add`/`update` and in the import. A command check is refused if:
+  - it matches almost anything,
+  - it matches its own alternative,
+  - or it matches an everyday command (`npm test`, `npm run build`, `pnpm install`, `git status`…) that the rule's text doesn't name.
+
+  A path check of `*`, `**` or `.` is refused.
+- **Flow:**
+  - **PreToolUse:** on a match with `breaks >= 1`, `permissionDecision: "deny"`. The reason gives the rule, who and why, and the right command. It tells Claude not to try another route. If the person says the rule is wrong, they can ask Claude to end it or make it reminder only, and they approve the `nsit` command at the permission prompt. The reason never asks the person to run `nsit`, because it isn't on their terminal's PATH. A match with `breaks == 0` passes with the normal permission prompt.
+  - **PostToolUse and PostToolUseFailure:** the action ran, so each rule it broke gets `breaks += 1`. Claude gets "broke rule X (who, why). Counted 1. From now on it is blocked", and the person a one-line `systemMessage`. An action the person rejected at the prompt is never counted. A failed command still counts.
+- **Only the person loosens a rule.** These get `permissionDecision: "ask"`, even in modes that accept edits:
+  - `nsit end` on a rule with a check;
+  - `nsit update` with `--reminder-only`, `--reset-count`, `--deny-*` or `--until` on such a rule;
+  - any Edit/Write to `.claude/never-say-it-twice/`, and any Bash command that writes or removes it;
+  - a CLAUDE.md change that removes or rewords a line behind a check.
+
+  Not covered: `git stash` or `git reset --hard` with no path.
+- **When the hook fails, nothing is blocked.**
+  - It never exits with code 2. Any error is caught, the action goes ahead with the normal permission prompt, and the person sees "rule check skipped".
+  - A broken `rules.json` blocks nothing, and the session brief reports it.
+  - Each hook has a 10-second timeout.
 - **Rules that can't be checked** (no `check`, e.g. "keep functions small") are never counted and never blocked. They are only brought up at the right place and moment. `nsit list` marks them "reminder only". When Claude saves a rule that names a path or command, `nsit add` asks it for a `check`.
 
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
@@ -59,7 +87,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **UserPromptSubmit:** adds the rules whose keywords match `prompt` (step 6). It also reminds Claude in one line to save decisions with `nsit`.
 - **Deciding what to save:** Claude judges, with no model call in a hook. The test is whether the remark should still hold in a new session. Tasks, one-offs, questions and ideas are not saved.
 - **Dedup (`nsit add`):** the same sentence updates the existing rule. A similar one is not saved: `nsit` shows it, and Claude runs `update <id>` or `add --new`.
-- **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, and auto-allows a single plain `nsit` command: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
+- **PreToolUse:** adds scope rules for the matched path or command, does break detection as above, blocks secrets written by hand (below), asks the person before a rule is loosened, and auto-allows a single plain `nsit` command that doesn't loosen a rule: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
+- **PostToolUse / PostToolUseFailure** (all tools): counts the breaks of an action that ran.
 - **PostToolUseFailure** (Bash): notes the failed command and its kind. When a later command of that kind succeeds (**PostToolUse**), it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
 - **CLI:** `solution/bin/nsit` (Node, with `#!/usr/bin/env node`). The plugin `bin/` folder is on the Bash tool's PATH. `$CLAUDE_PLUGIN_ROOT` is **not** set in Bash, so Claude calls the bare `nsit`.
 
@@ -105,12 +134,18 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
    - Until blocking works, nothing may say it does. When it does, remove that wording from the brief, `nsit` output and `nsit help`.
    - A blocked path must also not be writable through Bash (`sed`, redirects and similar).
    - Secret protection: block a write that holds a secret (checked with the gate) into CLAUDE.md, `.claude/` or Claude Code's memory folder. The gate only covers what goes through `nsit`.
+     - Done as: Edit, MultiEdit, NotebookEdit and Write to any `CLAUDE.md`, `CLAUDE.local.md` or `MEMORY.md`, or to anything under a `.claude` folder, are denied when their new text fails the gate. For Write, only lines not already in the file are checked. A Bash command that names one of those files and fails the gate is denied too. It is denied at once, with no first warning, because a leaked secret can't be taken back.
+   - Added before building:
+     - The deny message never asks the person to run `nsit`. They ask Claude, and the permission prompt is their approval.
+     - The CLAUDE.md import skips headings, code, comments and blank lines. It is tested on a messy CLAUDE.md unlike ours (`solution/test/fixtures/messy-CLAUDE.md`).
+     - Claude can't undo a block by editing `rules.json` without the person being asked.
 6. **Job 3: scope.** **Done when:** scenario 3 passes, and the rule is absent when editing `src/`.
    - Show scoped rules on Read of a matching file too, not only on edits: hook text arrives after the call is written.
    - Once keyword rules are brought up by the prompt, decide whether the session brief still lists them.
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.
    **Done when:** scenario 5 passes, and CLAUDE.md has no Jest line and no duplicate.
    - Don't change an existing CLAUDE.md line unless the new rule contradicts it.
+   - Found in step 5: if Claude replaces a CLAUDE.md line *and* saves the rule with `nsit add`, the rule can appear twice in CLAUDE.md: the replaced line, and a line in the managed section. On the next start the new line is also imported.
 8. **Job 4: learn from failure.** PostToolUseFailure, then success, then a lesson.
    **Done when:** scenario 4 passes, and the saved lesson holds no error output.
    - Scenario 4 only counts if the first test run fails.
@@ -149,6 +184,12 @@ Extensions only after step 11.
 - **Step 5:** the default model wrote check regexes that match every `npm` command. Haiku wrote no check at all.
 - **Step 6:** the default model sometimes adds `--keyword` when the person set no limit, so the brief shows keyword-only rules for now. `nsit update` also can't remove a scope.
 - **Step 7:** after "use pnpm, not npm", the default model sometimes changes `npm run codegen` in a CLAUDE.md line to `pnpm run codegen`.
+
+## Found in the step 5 headless runs
+- **Scenario 6a, session B:** in all 3 runs Claude declined the edit itself, because the brief lists the rule as "now blocked". The hook's deny was not reached, though the file stayed unchanged. The deny itself was seen in 6b (2 of 2 runs on both models) and in the unit tests.
+- **Haiku** once told the person to run `nsit` themselves. The brief and every deny or ask reason now say that `nsit` is not on their PATH.
+- **The ask decision:** in a headless run nobody can approve, so it becomes a denial. That was seen for `nsit update --reset-count`. Haiku refused the direct `rules.json` edit before the hook was reached.
+- **The default model** added `npm ci` to the pnpm check. The guard lets that through, because `npm ci` is an install.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.

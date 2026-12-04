@@ -1,26 +1,14 @@
-// PreToolUse: lets a plain `nsit` call run without a permission prompt.
+// PreToolUse: blocks a rule that was already broken, asks the person before a rule is loosened,
+// blocks a secret written into a file Claude Code reads back, and lets a plain `nsit` call run
+// without a permission prompt. If anything goes wrong it blocks nothing: the action goes ahead
+// with the normal permission prompt, and the person sees a one-line note.
 const fs = require('node:fs');
-const { isSingleNsitCommand } = require('../lib/nsit-command.js');
 
 try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const allow =
-    process.env.NSIT_PROBE_NO_ALLOW !== '1' && // temporary: to compare with and without
-    input.tool_name === 'Bash' &&
-    !input.tool_input?.dangerouslyDisableSandbox &&
-    isSingleNsitCommand(input.tool_input?.command);
-
-  if (allow) {
-    process.stdout.write(
-      JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: 'PreToolUse',
-          permissionDecision: 'allow',
-          permissionDecisionReason: 'A single nsit command from the never-say-it-twice plugin.',
-        },
-      }),
-    );
-  }
-} catch {
-  // On any error say nothing, so the normal permission flow applies.
+  const { before } = require('../lib/decide.js');
+  const output = before(input);
+  if (output) process.stdout.write(JSON.stringify(output));
+} catch (error) {
+  process.stdout.write(JSON.stringify({ systemMessage: `never-say-it-twice: rule check skipped (${error.code || error.name}).` }));
 }
