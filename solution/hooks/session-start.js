@@ -1,12 +1,14 @@
-// SessionStart (startup, resume, clear, compact): imports CLAUDE.md, then tells Claude how to save
-// and what was already agreed.
+// SessionStart (startup, resume, clear, compact): imports CLAUDE.md, ends the rules whose condition
+// is met, looks for paths that are gone, then tells Claude how to save and what was already agreed.
 const fs = require('node:fs');
 const { INSTRUCTIONS, sessionBrief } = require('../lib/brief.js');
 const { openStore } = require('../lib/store.js');
 const { importClaudeMd } = require('../lib/claude-md.js');
 
-function say(additionalContext) {
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }));
+function say(additionalContext, systemMessage) {
+  const output = { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } };
+  if (systemMessage) output.systemMessage = systemMessage;
+  process.stdout.write(JSON.stringify(output));
 }
 
 try {
@@ -23,7 +25,21 @@ try {
   } catch {
     // The brief still comes, with what was saved before.
   }
-  say(sessionBrief(store));
+  let ended = [];
+  let open = [];
+  let stale = [];
+  try {
+    ({ ended, open } = require('../lib/until.js').settle(store));
+  } catch {
+    // Nothing ends: every rule stays as it was.
+  }
+  try {
+    stale = require('../lib/stale.js').staleRefs(store);
+  } catch {
+    // No flags this time.
+  }
+  const { endedNotice, openNotice, staleNotice, personMessage } = require('../lib/notices.js');
+  say(sessionBrief(store, [endedNotice(store, ended), openNotice(open), staleNotice(stale)]), personMessage(ended, stale));
 } catch (error) {
   // A broken store is worth telling; its message never quotes the file.
   const problem = /rules\.json/.test(error.message) ? `\n\nTell the person: ${error.message}` : '';

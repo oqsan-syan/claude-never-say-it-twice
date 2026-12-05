@@ -8,6 +8,7 @@ const { START, END } = require('./section.js');
 const { commandProblem, pathProblem } = require('./checks.js');
 const { today } = require('./store.js');
 const { topics, sameSentence, sharesMost } = require('./similar.js');
+const { spotUntil } = require('./until.js');
 
 const MAX_TEXT = 400;
 
@@ -321,6 +322,7 @@ function importClaudeMd(store) {
       who: '',
       origin: 'claude-md',
       check,
+      until: spotUntil(item.text),
       refs: refsIn(item.text),
       breaks: before ? before.breaks : 0,
       line: item.line,

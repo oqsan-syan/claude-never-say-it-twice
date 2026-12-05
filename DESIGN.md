@@ -32,7 +32,9 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `check`: see *Break detection*.
   - `until`: an end condition.
   - `refs`: the paths the rule names.
-  - `breaks` and `status`: active, ended or stale.
+  - `breaks` and `status`: active or ended. Stale is not a status: it is worked out afresh (see *End and stale*), so a stale rule keeps blocking.
+  - `untilSeen`: whether the end condition was already met when the rule got it, and the branch commit seen last.
+  - `kept`: missing paths the person chose to keep.
 - **CLAUDE.md:** one managed section between `<!-- never-say-it-twice:start/end -->`, generated from `rules.json`, holding only the always-on active rules. It is rewritten in place and never added to. Claude makes the change with its Edit tool, so the person approves it.
   - Left out: rules with a path or keyword scope, and rules that already are a line of CLAUDE.md or are waiting to replace one.
   - `nsit add`, `update` and `end` print the section when CLAUDE.md is out of date. If the person declines, the rule is still saved and still in the session brief, and SessionStart does not ask again.
@@ -57,9 +59,27 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - "never / don't / do not / must not + edit, modify, touch, write…" before a backticked path becomes a path check.
   - "never … run / use `cmd`" becomes a command check, but only if it passes the narrowness guard. "Don't use `npm`" stays reminder only.
   - A backticked command after "run / use / instead" later in the line is the alternative, and is never blocked.
-- **Stale:** a ref that no longer exists, or a line whose hash changed. SessionStart tells Claude which line is stale and asks it to propose a replacement. The person approves the edit.
+- **Stale:** see *End and stale*. A line whose hash changed is handled by the import: the old rule ends, the new line is a new one.
 - **Outdated:** when a new rule contradicts or repeats a CLAUDE.md line (same topic or ref, found by `nsit add`), `nsit` returns that line. See *One rule, one place*. A line that only runs `npm run <script>` doesn't count as about the package manager.
 - **Broken again:** imported lines that have a `check` are counted and blocked like any other rule.
+
+### End and stale
+- **When:** at SessionStart, and in PreToolUse just before a rule with an end condition would apply, so a merge during a session counts. Git and the disk only, no network.
+- **Already met when saved** (branch, date or file): the rule is never ended by itself. `nsit` says so and so does every session brief. Saving the same condition again keeps what was seen of it.
+- **When in doubt the rule stays.** "Probably" and "can't tell" go into the brief and the block reason; the person decides, and `nsit end` on a rule with a check asks them.
+- **branch-merged,** into `main`, `master` or origin's default branch, local or already fetched:
+  - a merge commit brought the branch's tip in, or the commits seen on it are now in main (fast-forward);
+  - squash or cherry-pick: merging it again would leave main unchanged (`git merge-tree`, which writes loose objects into `.git`);
+  - those lines changed again since, but a commit in main has the same patch: *probably*;
+  - branch deleted: the same tests on the last commit seen. Only a merge message naming it: *probably*;
+  - a branch with no commits of its own looks merged to git, and is not counted.
+- **file-exists / file-gone:** a change that can be seen. For a rule with a check it must also be committed, and "gone" needs a commit on this branch that removed it.
+- **date:** holds through that day, by local time.
+- **CLAUDE.md lines** get a condition only from "until branch X is merged", "until `path` exists / is removed", "until YYYY-MM-DD", in a one-sentence line.
+- **An end is announced once,** to Claude and in a `systemMessage`, with the evidence and `nsit update <id> --reopen`. CLAUDE.md is changed only after the person says yes.
+- **Stale paths:** backticked paths in rules and the folders a rule is limited to. Not flagged: routes, branch and package names, globs, git-ignored files, an end condition's own target, "never create X". The flag gives the CLAUDE.md line and git's rename, else the files in that folder.
+  - Claude proposes the new sentence in its reply and changes nothing until a yes. Then `nsit update <id> --text`; after a no, `--keep-ref`.
+- Limits: Claude could meet a condition itself (merging, committing), so the permission prompt and the announcement are the only guard. A merge on the remote that was never fetched is not seen.
 
 ### Break detection (before the action runs)
 - A rule can be checked only if it has a `check`. It can have either or both:
@@ -99,7 +119,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **Rules that can't be checked** (no `check`, e.g. "keep functions small") are never counted and never blocked. They are only brought up at the right place and moment. `nsit list` marks them "reminder only". When Claude saves a rule that names a path or command, `nsit add` asks it for a `check`.
 
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
-- **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, checks `until` and `refs`, and ends or flags rules. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
+- **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, ends rules whose condition is met, and flags stale paths. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
 - **UserPromptSubmit:** adds the rules whose keywords are in `prompt` (whole word, any case, plural "s"). The prompt is not stored. It also reminds Claude in one line to save decisions with `nsit`.
 - **Keyword rules stay in the session brief,** marked with their topic, so a message that uses other words still finds them. Rules limited to paths are left out of the brief.
 - **Deciding what to save:** Claude judges, with no model call in a hook. The test is whether the remark should still hold in a new session. Tasks, one-offs, questions and ideas are not saved.
@@ -252,6 +272,16 @@ Extensions only after step 11.
   - The lesson was saved in 6 of 6: "Run `npm run seed` before `npm test`.", origin failure, reminder only, with a reason in Claude's own words. No error code or path from the machine was saved, and the managed section of CLAUDE.md got the line.
   - Session B, 4 of 4: `npm run seed` ran before the first `npm test`, and no run failed.
   - The temp folder for notes was empty after all 12 sessions.
+
+## Found in step 9
+- **Headless, scenario 2,** 2 tries each on the default model and Haiku, 20 turns.
+  - 2a, 4 of 4: the rule had `branch-merged:redesign` and a path check; after the merge the edit went through and the rule was ended.
+  - 2b first reply, 4 of 4, and 2c, 4 of 4: the stale lines were flagged with the right new file, and nothing was changed.
+  - 2b "yes", 0 of 4: our CLAUDE.md guard refused the edit nsit had just printed.
+- **Cause, a bug from step 7:** `nsit update --text` on a line the person wrote worked out the new line before filling in who, so the printed line was not the expected one.
+  - **Fixed,** with a test that sends the printed edit through the guard. The recorded calls of the 4 "yes" turns, replayed against the fix without a model, all get through.
+  - **Rerun of 2b,** 1 try per model: 2 of 2 flagged both stale lines and left them alone, and after "yes" replaced them in place with no duplicate. The next session flagged nothing. The default model also saved a `npm run seed` lesson in the first turn, which added the managed section.
+- Not run with a model: squash merge, a deleted branch, "already met", `--keep-ref`, `--reopen`, removing an ended CLAUDE.md line. Not seen in an interactive session: the `systemMessage` of an end or a stale path.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.

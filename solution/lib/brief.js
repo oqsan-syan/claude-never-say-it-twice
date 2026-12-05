@@ -21,7 +21,7 @@ How: before you start the task, run it as its own Bash command, with the values 
 - --why only if a reason was given. Never make one up.
 - --path '<glob>' or --keyword '<word>' only if the person limited where it applies. Otherwise leave them out, and it applies everywhere. If they named files or folders, give --path and no --keyword. To remove a limit later: nsit update <id> --everywhere.
 - If it forbids a command or a file, also give --deny-command '<regex>' or --deny-path '<glob>', and --instead '<what to run>'. A command check matches from the start of each command and only the forbidden ones: for "use pnpm, not npm" it is '^npm (i|install|add)\\b', never '^npm', which would also stop npm test.
-- If it ends on a condition, give --until branch-merged:<branch>, file-exists:<path>, file-gone:<path> or date:YYYY-MM-DD.
+- If it ends on a condition, give --until branch-merged:<branch>, file-exists:<path>, file-gone:<path> or date:YYYY-MM-DD (the rule holds through that day). This plugin ends the rule when that happens: don't end it yourself. A condition that is already true when saved never ends it: nsit says so, and you tell the person.
 - Do what nsit prints back, including any change to CLAUDE.md.
 - ${KEEP_CODE}
 - Then tell the person in one line what you saved.
@@ -38,9 +38,10 @@ LESSONS: when a command fails and passes after you ran another step (\`make test
 const REMINDER =
   'never-say-it-twice: if this message states a decision or rule that should still hold in a new session, even in passing, save it with `nsit add` before the task. Not tasks, one-offs or questions. If it holds a password, key or token, still save it, with [secret] in place of the value.';
 
-// The session-start text: how to save, then the rules not limited to certain files.
-function sessionBrief(store) {
-  const parts = [INSTRUCTIONS];
+// The session-start text: how to save, what ended or went stale, then the rules not limited to
+// certain files. `notices` come first among the rules, so the limit never cuts them off.
+function sessionBrief(store, notices = []) {
+  const parts = [INSTRUCTIONS, ...notices.filter(Boolean)];
   if (store.hidden) parts.push('Warning: rules.json holds something that looks like a secret. Tell the person. It is hidden here.');
 
   const active = store.rules.filter((rule) => rule.status === 'active' && rule.origin !== 'claude-md');

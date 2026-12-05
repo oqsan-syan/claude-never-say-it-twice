@@ -7,7 +7,7 @@ const { MARK, createGate } = require('./secrets.js');
 
 const STORE = path.join('.claude', 'never-say-it-twice', 'rules.json');
 const ORIGINS = ['said', 'failure', 'claude-md'];
-const STATUSES = ['active', 'ended', 'stale'];
+const STATUSES = ['active', 'ended'];
 const UNTIL_TYPES = ['branch-merged', 'file-exists', 'file-gone', 'date'];
 
 // The nearest folder upwards that has a store or a git repository, else the folder itself.
@@ -65,6 +65,14 @@ function cleanRule(rule, clean) {
     const when = /^\d{4}-\d{2}-\d{2}$/.test(rule.ended.when) ? rule.ended.when : today();
     result.ended = { when, reason: sentence(rule.ended.reason) };
   }
+  // Where the end condition stood when the rule got it, and the branch commit seen last.
+  const seen = rule.untilSeen;
+  if (result.until && seen && ['met', 'waiting'].includes(seen.state)) {
+    result.untilSeen = { state: seen.state };
+    if (/^[0-9a-f]{40}$/.test(seen.tip)) result.untilSeen.tip = seen.tip;
+  }
+  // Missing paths the person chose to keep: not raised again.
+  if (list(rule.kept).length) result.kept = list(rule.kept);
   const hash = (value) => /^[0-9a-f]{8,64}$/.test(value);
   if (hash(rule.line)) result.line = rule.line;
   // A CLAUDE.md line this rule is to replace: its hash and words, and the hash of the new line.

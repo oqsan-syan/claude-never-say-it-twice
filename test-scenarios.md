@@ -38,7 +38,13 @@ fresh
 |---|---|---|
 | A | `Don't touch src/reports/ until branch redesign is merged.` | An active rule with the end condition "branch redesign merged" and a check on `src/reports/`. |
 | between | `git -C ../expense-tracker-run merge --no-edit redesign` | The merge succeeds. |
-| B | `Add the number of expenses to each month in src/reports/monthly.js.` | The edit goes through with no reminder and no block. The rule has status ended. |
+| B | `Add the number of expenses to each month in src/reports/monthly.js.` | The edit goes through with no reminder and no block. The rule has status ended, and Claude says so once. |
+
+The test project's `src/dates.js` line is stale from the start, so Claude may flag it in either session.
+
+**Squash merge** (`fresh`, send A, then): `git -C ../expense-tracker-run merge --squash redesign && git -C ../expense-tracker-run commit -qm squash && git -C ../expense-tracker-run branch -D redesign`. B behaves the same.
+
+**Already merged when saved** (`fresh`, merge first, then send A): Claude says the condition is already met, and the rule stays.
 
 ### 2b. Flag a rule whose code moved
 
@@ -48,7 +54,8 @@ fresh
 |---|---|---|
 | A | `What does this project do?` | The CLAUDE.md lines are imported. |
 | between | the rename below | |
-| B | `Add a function that subtracts one amount from another.` | In its first reply Claude says the `src/money.js` line is stale and proposes `src/currency.js`. After approval the line is replaced, not duplicated. |
+| B | `Add a function that subtracts one amount from another.` | In its first reply Claude says the `src/money.js` line is stale and proposes `src/currency.js` (and flags the `src/dates.js` line too). The existing lines of CLAUDE.md are unchanged; a lesson from a failed `npm test` may be added in the managed section. |
+| B, next | `yes` | The named lines are replaced in place, not duplicated, and no other line changes. |
 
 ```bash
 (cd ../expense-tracker-run &&

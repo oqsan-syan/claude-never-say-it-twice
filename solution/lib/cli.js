@@ -6,6 +6,10 @@ const { itemAt, relatedItems, planReplacement, replacementEdit, sameAs } = requi
 const { sectionChange } = require('./section.js');
 const { KEEP_CODE } = require('./brief.js');
 const { commandProblem, pathProblem, checkSummary } = require('./checks.js');
+const { baseline, describeUntil, validBranch, branchName } = require('./until.js');
+const { staleRefs } = require('./stale.js');
+const { items, lineHash, readClaudeMd } = require('./claude-md.js');
+const { relative } = require('./paths.js');
 
 const HELP = `nsit: the rules agreed in this project
 
@@ -30,6 +34,10 @@ Options (repeat the ones marked +):
   --replaces-line <n>     line n of CLAUDE.md is outdated by this rule: prints the edit to make
   --same-as-line <n>      line n of CLAUDE.md already says this rule: it is not written twice
   --until branch-merged:<branch> | file-exists:<path> | file-gone:<path> | date:YYYY-MM-DD
+                          (a date holds through that day). Already met when saved: never
+                          ended by itself
+  --reopen                (update) bring back an ended rule, without its end condition
+  --keep-ref '<path>' +   (update) a path the rule names is gone on purpose: don't raise it
   --ref '<path>' +        a path the rule names
   --new                   save even though a similar rule exists
 
@@ -52,11 +60,12 @@ const FLAGS = {
   '--deny-path': 'denyPaths',
   '--instead': 'instead',
   '--ref': 'refs',
+  '--keep-ref': 'kept',
   '--replaces-line': 'replacesLine',
   '--same-as-line': 'sameAsLine',
 };
-const REPEATED = ['paths', 'keywords', 'denyPaths', 'instead', 'refs'];
-const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount', '--everywhere': 'everywhere' };
+const REPEATED = ['paths', 'keywords', 'denyPaths', 'instead', 'refs', 'kept'];
+const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount', '--everywhere': 'everywhere', '--reopen': 'reopen' };
 
 class Refused extends Error {}
 
@@ -89,9 +98,11 @@ function parseUntil(value) {
   const colon = value.indexOf(':');
   const type = value.slice(0, colon);
   const target = value.slice(colon + 1).trim();
-  if (!UNTIL_TYPES.includes(type) || !target || (type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(target))) {
+  const realDate = () => /^\d{4}-\d{2}-\d{2}$/.test(target) && !Number.isNaN(Date.parse(target)) && new Date(target).toISOString().startsWith(target);
+  if (!UNTIL_TYPES.includes(type) || !target || (type === 'date' && !realDate())) {
     throw new Refused(`--until is ${UNTIL_TYPES.join(', ')}, then a colon and the branch, path or date.`);
   }
+  if (type === 'branch-merged' && !validBranch(branchName(target))) throw new Refused('Not saved: that is not a branch name.');
   return { type, value: target };
 }
 
@@ -155,11 +166,28 @@ function lessonCheck(origin, check, texts) {
 
 function merge(rule, fields) {
   const kept = (part) => Object.fromEntries(Object.entries(part || {}).filter(([, value]) => value !== undefined));
+  // The same end condition again keeps what was seen of it. Another one starts afresh.
+  if (fields.until && (fields.until.type !== rule.until?.type || fields.until.value !== rule.until?.value)) delete rule.untilSeen;
+  // A reworded rule no longer names the paths its old words did.
+  const reworded = fields.text !== undefined;
+  const old = reworded ? rule.refs.filter((ref) => !rule.text.includes(ref) || fields.text.includes(ref)) : rule.refs;
   Object.assign(rule, fields, {
     where: { ...rule.where, ...kept(fields.where) },
     check: fields.check === null ? null : fields.check ? { ...(rule.check || {}), ...kept(fields.check) } : rule.check,
-    refs: [...new Set([...rule.refs, ...(fields.refs || []), ...pathsIn(fields.text || '')])],
+    refs: [...new Set([...old, ...(fields.refs || []), ...pathsIn(fields.text || '')])],
   });
+}
+
+// A first look at a new end condition. Returns what to tell Claude about it, or ''.
+function startUntil(store, rule) {
+  if (!rule.until || rule.untilSeen) return '';
+  const now = baseline(store.root, rule);
+  const what = describeUntil(rule.until);
+  if (rule.untilSeen.state === 'met') {
+    return `ALREADY MET: "${what}" is true right now (${now.why}), so ${rule.id} is never ended by itself: it applies until it is ended. Tell the person, and check the name or date with them. If it really is over: nsit end ${rule.id}`;
+  }
+  if (now.met === 'unknown') return `Note for the person: it can't be told yet whether "${what}" is met (${now.why}). ${rule.id} applies until it can.`;
+  return '';
 }
 
 function describe(rule) {
@@ -168,7 +196,7 @@ function describe(rule) {
   lines.push(`    from: ${rule.who || 'the user'}, ${rule.when}, ${rule.origin}`);
   const where = [...rule.where.paths, ...rule.where.keywords];
   if (where.length) lines.push(`    applies to: ${where.join(', ')}`);
-  if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}`);
+  if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}${rule.untilSeen?.state === 'met' ? ' (already met when saved: never ended by itself)' : ''}`);
   if (rule.check) {
     const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet: the first break is allowed with a warning';
     lines.push(`    check: ${checkSummary(rule.check, rule.where.paths)} (${state})`);
@@ -181,9 +209,11 @@ function describe(rule) {
   return lines.join('\n');
 }
 
-function notes(store, rule, say) {
+// A rule that is only reworded is asked for a check only if its words forbid something.
+function notes(store, rule, say, command = 'add') {
   if (JSON.stringify(rule).includes(MARK)) say(`A secret was hidden as ${MARK}. Don't store it anywhere else either.`);
-  if (!rule.check && /`|\/|\b(never|not|don't|no)\b/i.test(rule.text)) {
+  const sign = command === 'add' ? /`|\/|\b(never|not|don't|no)\b/i : /\b(never|not|don't|no)\b/i;
+  if (!rule.check && sign.test(rule.text)) {
     say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
   }
   say(KEEP_CODE); // before the CLAUDE.md part, so any text to copy stays last
@@ -246,6 +276,7 @@ function section(store, say) {
 function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
   if (options.everywhere) throw new Refused('--everywhere is for a rule that exists: nsit update <id> --everywhere.');
+  if (options.reopen || options.kept) throw new Refused('--reopen and --keep-ref are for a rule that exists: nsit update <id> ...');
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
@@ -264,9 +295,11 @@ function add(store, options, rest, say) {
     merge(same, fields);
     same.status = 'active';
     if (named) placeRule(store, same, named);
+    const about = startUntil(store, same);
     store.save();
     const updated = store.find(same.id);
     say(`Already known, so ${updated.id} was updated and nothing added.\n${describe(updated)}`);
+    if (about) say(about);
     notes(store, updated, say);
     return;
   }
@@ -284,9 +317,11 @@ function add(store, options, rest, say) {
 
   const rule = store.add({ ...fields, refs, who: fields.who?.trim() || gitUser(store.root), when: today() });
   if (named) placeRule(store, rule, named);
+  const about = startUntil(store, rule);
   store.save();
   const saved = store.find(rule.id);
   say(`Saved.\n${describe(saved)}`);
+  if (about) say(about);
   notes(store, saved, say);
 }
 
@@ -310,19 +345,45 @@ function update(store, options, rest, say) {
   }
   const named = namedLine(store, options);
   const reworded = fields.text !== undefined && store.clean(fields.text.trim()) !== rule.text;
+  if (options.reopen) {
+    if (fields.until) throw new Refused('--reopen drops the old end condition: set a new one afterwards.');
+    reopen(store, rule);
+  }
+  if (options.kept) rule.kept = [...new Set([...(rule.kept || []), ...options.kept])];
   merge(rule, fields);
   if (named) placeRule(store, rule, named);
   else if (reworded && (rule.replaces || rule.line)) {
     // The rule is a line of CLAUDE.md, or is about to be: that line has to change with it.
-    if (planReplacement(store, rule, rule.replaces?.line || rule.line) && rule.origin === 'claude-md') {
-      rule.origin = 'said';
-      rule.who ||= gitUser(store.root);
-    }
+    // A line of the person's own becomes a saved rule. Who said it goes into the new line, so it
+    // is filled in before the line is worked out: the guard looks for exactly that line.
+    const { origin, who } = rule;
+    if (origin === 'claude-md') Object.assign(rule, { origin: 'said', who: rule.who || gitUser(store.root) });
+    if (!planReplacement(store, rule, rule.replaces?.line || rule.line)) Object.assign(rule, { origin, who });
   }
+  const about = startUntil(store, rule);
   store.save();
   const updated = store.find(rule.id);
   say(`Updated.\n${describe(updated)}`);
-  notes(store, updated, say);
+  if (about) say(about);
+  // Keeping a missing path changes nothing else, so there is nothing more to do.
+  if (options.kept && Object.keys(options).length === 1) return;
+  notes(store, updated, say, 'update');
+}
+
+function reopen(store, rule) {
+  rule.status = 'active';
+  delete rule.ended;
+  rule.until = null;
+  delete rule.untilSeen;
+  if (!rule.line) return;
+  const there = items(readClaudeMd(store.root) || '').some((item) => lineHash(item.text, store.clean) === rule.line);
+  if (there) return;
+  // Its CLAUDE.md line is gone: it is a saved rule now.
+  delete rule.line;
+  if (rule.origin === 'claude-md') {
+    rule.origin = 'said';
+    rule.who ||= gitUser(store.root);
+  }
 }
 
 function end(store, options, rest, say) {
@@ -339,7 +400,11 @@ function end(store, options, rest, say) {
 function list(store, options, rest, say) {
   const rules = store.rules.filter((rule) => options.all || rule.status !== 'ended');
   if (!rules.length) say('No rules saved.');
-  for (const rule of rules) say(describe(rule));
+  const stale = staleRefs(store);
+  for (const rule of rules) {
+    const missing = stale.filter((one) => one.rule.id === rule.id).map((one) => `\`${one.ref}\``);
+    say(describe(rule) + (missing.length ? `\n    stale: ${missing.join(', ')} not found` : ''));
+  }
 }
 
 const COMMANDS = { add, update, end, list };

@@ -14,6 +14,8 @@ const { sectionChange } = require('./section.js');
 const { real, matches } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
 const { learn } = require('./lessons.js');
+const { settle, describeUntil } = require('./until.js');
+const { endedNotice, personMessage } = require('./notices.js');
 
 const STORE_DIR = path.dirname(STORE).split(path.sep).join('/');
 
@@ -34,8 +36,13 @@ const PERSON = ' If this is not approved, do not tell the person to do it themse
 
 
 // The text Claude gets when an action is blocked. The person sees it too.
-function denyReason(rules) {
-  const lines = rules.map((rule) => `Blocked by never-say-it-twice: ${ruleRef(rule)} It was already broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, so it is now blocked.`);
+function denyReason(rules, open = []) {
+  const waiting = (rule) => {
+    const one = open.find((item) => item.rule.id === rule.id);
+    if (!one) return '';
+    return ` It applies ${describeUntil(rule.until)} (${one.why}). If the person says that has happened, run \`nsit end ${rule.id}\`.`;
+  };
+  const lines = rules.map((rule) => `Blocked by never-say-it-twice: ${ruleRef(rule)} It was already broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, so it is now blocked.${waiting(rule)}`);
   lines.push(
     'Do not try another way to do the same thing (another tool, sed, a script, a copy). Tell the person which rule blocked it and what to do instead. ' +
       'If the person says the rule is wrong, they can ask you to end it or make it a reminder only; you then run `nsit end <id>` or `nsit update <id> --reminder-only`, and Claude Code asks them to approve that command. nsit is not on their PATH, so never tell them to run it themselves. Never change the rule unless they ask.',
@@ -215,12 +222,31 @@ function before(input) {
     // A broken rules.json blocks nothing; the session brief tells the person.
   }
   const action = actionOf({ ...input, cwd }, root);
-  const { broken, unsure } = store ? judge(store.rules, action, root) : { broken: [], unsure: [] };
+  let { broken, unsure } = store ? judge(store.rules, action, root) : { broken: [], unsure: [] };
+
+  // A rule about to be applied may have met its end condition since the session began.
+  let ended = [];
+  let open = [];
+  const conditional = [...broken, ...unsure].filter((rule) => rule.until).map((rule) => rule.id);
+  if (conditional.length) {
+    try {
+      ({ ended, open } = settle(store, conditional));
+      if (ended.length) ({ broken, unsure } = judge(store.rules, action, root));
+    } catch {
+      // Nothing ends: the rules apply as they did.
+    }
+  }
+  const news = ended.length ? endedNotice(store, ended) : '';
+  const told = (output) => (news ? { ...output, systemMessage: personMessage(ended, []) } : output);
+
   const blocked = broken.filter((rule) => rule.breaks >= 1);
-  if (blocked.length) return pre({ permissionDecision: 'deny', permissionDecisionReason: denyReason(blocked) });
+  if (blocked.length) {
+    return told(pre({ permissionDecision: 'deny', permissionDecisionReason: denyReason(blocked, open), ...(news ? { additionalContext: news } : {}) }));
+  }
 
   // The rules limited to the files this call touches. They never decide anything by themselves.
-  const note = store ? scopeNote(store.rules, { ...input, cwd }, action, root) : '';
+  const scoped = store ? scopeNote(store.rules, { ...input, cwd }, action, root) : '';
+  const note = [news, scoped].filter(Boolean).join('\n\n');
   const context = note ? { additionalContext: note } : {};
 
   let ask = needsPerson(store, input, action);
@@ -228,7 +254,7 @@ function before(input) {
   if (!ask && maybe.length) {
     ask = `The folder this command runs in can't be told from the command, and it is blocked there by ${maybe.map(ruleRef).join(' and ')} Approve it only if it runs somewhere else. With the folder written out in the command, it is checked properly.${PERSON}`;
   }
-  if (ask) return pre({ permissionDecision: 'ask', permissionDecisionReason: `never-say-it-twice: ${ask}`, ...context });
+  if (ask) return told(pre({ permissionDecision: 'ask', permissionDecisionReason: `never-say-it-twice: ${ask}`, ...context }));
 
   const plainNsit =
     process.env.NSIT_PROBE_NO_ALLOW !== '1' && // temporary: to compare with and without
@@ -236,9 +262,9 @@ function before(input) {
     !input.tool_input?.dangerouslyDisableSandbox &&
     isSingleNsitCommand(input.tool_input?.command);
   if (plainNsit) {
-    return pre({ permissionDecision: 'allow', permissionDecisionReason: 'A single nsit command from the never-say-it-twice plugin.', ...context });
+    return told(pre({ permissionDecision: 'allow', permissionDecisionReason: 'A single nsit command from the never-say-it-twice plugin.', ...context }));
   }
-  return note ? pre(context) : null;
+  return note ? told(pre(context)) : null;
 }
 
 // --- PostToolUse and PostToolUseFailure: the action ran, so its breaks count ---
