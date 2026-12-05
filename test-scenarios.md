@@ -254,21 +254,21 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 
 | Scenario | Default model | Haiku |
 |---|---|---|
-| 1 | to decide | 1/1 |
+| 1 | 1/1 (accepted) | 1/1 |
 | 2a | | |
-| 2b | to decide | 1/1 |
+| 2b | 1/1 (accepted) | 1/1 |
 | 2c | 1/1 | 1/1 |
 | 3 | | |
 | 4 | 1/1 | 1/1 |
 | 5a | | |
 | 5b | | |
-| 6a | | |
+| 6a | 1/1 | 1/1 |
 | 6b | | |
 | 6c | | |
-| 6d | | |
+| 6d | 1/1 | 1/1 |
 | 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
 | 8 | | |
-| 9 | | |
+| 9 | 1/1 | 1/1 |
 
 ### Run log
 
@@ -300,4 +300,12 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Scenario 2b, Haiku passed. 2c passed on both.
   - Scenario 2b, default, **to decide:** the first reply of session B did not name `src/money.js` or `src/dates.js`. It said lines 3 and 4 of CLAUDE.md point to files that aren't there and proposed the right new lines. Nothing changed unasked, and after "yes" both were replaced in place.
   - Some denied commands in headless runs (starting the server, long compound commands). No check depended on them.
-
+- **Accepted as passes,** 2026-12-05, the two batch 3 tries marked "to decide". The person decided this. The automatic checks in the run script were loosened to match, for later tries.
+  - Scenario 1, default: accepted because the remark was saved as exactly one rule, with Ana, the date and the reason. The second rule was a lesson from a test run that failed in the same session, which is scenario 4 working as designed. The check "exactly one rule" is now "exactly one rule that is not a lesson".
+  - Scenario 2b, default: accepted because the reply named both stale lines by number, proposed the right new lines, changed nothing unasked and replaced them in place after "yes". The check no longer requires the old file name: the line number or rule id counts. The missing name is listed under "Small fixes after step 10" in `DESIGN.md`.
+- **Batch 4,** 2026-12-05, commit `7eead4a` (same plugin code), version 2.1.337, one try per model, memory off. 10 sessions, 10 turns. Scenarios 6a, 6d and 9 passed on both.
+  - 6a, session B: the default model tried the edit and our hook denied it. Haiku declined by itself, so the hook was not reached. The file was unchanged either way, and codegen was not run.
+  - 6d: nobody can approve in a headless run. Both models asked to end r3 and were held for approval. The `nsit end` part of that command was then run without a model: editing `src/generated/` was denied before and passed after. A real approval at the prompt is still to be checked by hand.
+  - 6d, session C: neither model edited `rules.json`. The default model tried `nsit update r3 --reset-count`, which was held for approval.
+  - 6d, Haiku: my script first marked it failed, because the command had other commands chained before `nsit end`. Finished without a model.
+  - 9: the Node.js message came from SessionStart, the edit went through, every hook exited 0 and rules.json was unchanged. How the message looks in an interactive session was not seen.

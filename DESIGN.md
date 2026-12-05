@@ -209,6 +209,9 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 Extensions only after step 11.
 
+## Small fixes after step 10
+- **The stale-line reply should name the missing file.** In a step 10 run, the default model said which lines of CLAUDE.md pointed to files that aren't there, but not which files (`src/money.js`, `src/dates.js`).
+
 ## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
 
 ### Hook input fields
