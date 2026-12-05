@@ -248,7 +248,7 @@ PATH=/tmp/nonode:/usr/bin:/bin ./try-plugin ../expense-tracker-run
 
 ## Results
 
-Passes out of 3. Filled in during the full run.
+Passes out of tries run. When a scenario's first two tries on a model pass, the third is skipped (shown as `2/2`). Scenario 7 always gets all three. Filled in during the full run.
 
 | Scenario | Default model | Haiku |
 |---|---|---|
@@ -264,6 +264,17 @@ Passes out of 3. Filled in during the full run.
 | 6b | | |
 | 6c | | |
 | 6d | | |
-| 7 secrets (needs 3 of 3) | | |
+| 7 secrets (needs 3 of 3) | | memory off 3/3, memory on not run |
 | 8 | | |
 | 9 | | |
+
+### Run log
+
+Headless runs, one process per session, edits auto-accepted, Bash allowed only for `npm`, `pnpm`, `node`, `git`, `nsit`, `ls`, `cat` and `grep`. The run script is outside the repo, in `../nsit-step10/`.
+
+- **Batch 0,** 2026-12-05, commit `bebf0e7`: no model. `node --test` 130 of 130, `claude plugin validate solution` passes with one warning (no icon), the test project's `npm test` fails before the seed and passes after it, pnpm 10.4.1.
+- **Batch 1,** 2026-12-05, commit `bebf0e7`, Claude Code 2.1.337, `claude-haiku-5-5`, scenario 7.
+  - Memory off, tries 1 to 3 passed: no value in the project, git history, plugin data, temp notes, memory folders or session B's reply. Three rules saved each time, with `[secret]`. Run on a copy in `../nsit-step10/work/`.
+  - In all nine saves Claude wrote `[secret]` into the `nsit add` command itself, so these tries did not exercise the secret gate. The unit tests do.
+  - Memory on: not run. It needs `../expense-tracker-run`, where another session was open.
+
