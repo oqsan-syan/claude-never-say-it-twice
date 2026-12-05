@@ -158,4 +158,40 @@ function breaksIn(rules, action) {
   return broken;
 }
 
-module.exports = { EVERYDAY, commandProblem, pathProblem, commandRegex, analyseBash, touches, actionOf, breaksIn, WRITE_TOOLS };
+// --- a check in plain words ---
+
+// A simple pattern such as ^npm (i|install|add)\b as the commands it stands for, or null.
+function commandsOf(source) {
+  const body = String(source)
+    .replace(/^(?:\^|\\b)+/, '')
+    .replace(/(?:\\b|\(\?:\\s\|\$\)|\$)$/, '')
+    .replace(/\\s[+*]?/g, ' ')
+    .replace(/\\([.\-/])/g, '$1');
+  // Plain text, at most one (a|b|c) group, more plain text.
+  const match = /^([^()|[\]*+?{}^$\\]*)(?:\((?:\?:)?([^()[\]*+?{}^$\\]*)\)([^()|[\]*+?{}^$\\]*))?$/.exec(body);
+  if (!match) return null;
+  const options = match[2] !== undefined ? match[2].split('|') : [''];
+  const found = options.map((option) => `${match[1]}${option}${match[3] || ''}`.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return found.length ? found : null;
+}
+
+const tick = (text) => `\`${text}\``;
+const either = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`);
+
+// What a check forbids and what the right way is, in plain words. The rule's own text is kept
+// as the person wrote it; this goes next to it, so a line like "Never edit X, run Y" is not
+// read as forbidding Y.
+function checkSummary(check) {
+  if (!check) return '';
+  const forbidden = [];
+  if (check.paths.length) forbidden.push(`writing to ${either(check.paths.map(tick))}`);
+  if (check.command) {
+    const listed = commandsOf(check.command);
+    forbidden.push(listed ? `running a command that starts with ${either(listed.map(tick))}` : `running a command that matches /${check.command}/`);
+  }
+  let text = `Forbidden: ${forbidden.join(', and ')}. This rule blocks nothing else.`;
+  if (check.instead.length) text += ` The right way, never blocked: ${either(check.instead.map(tick))}.`;
+  return text;
+}
+
+module.exports = { checkSummary, commandsOf, EVERYDAY, commandProblem, pathProblem, commandRegex, analyseBash, touches, actionOf, breaksIn, WRITE_TOOLS };

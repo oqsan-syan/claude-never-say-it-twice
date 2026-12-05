@@ -61,6 +61,8 @@ function testProject() {
 }
 
 const rules = (root) => openStore(root).rules;
+// The plain words for the src/generated/ check, as a regex source.
+const GENERATED = 'Forbidden: writing to `src/generated/`\\. This rule blocks nothing else\\. The right way, never blocked: `npm run codegen`\\.';
 const byText = (root, part) => rules(root).find((rule) => rule.text.includes(part));
 
 // --- reading CLAUDE.md ---
@@ -141,14 +143,13 @@ test('a path rule: the first edit goes through and is counted, the next is block
   const first = attempt(root, edit(root, 'src/generated/categories.js'));
   assert.equal(first.blocked, false);
   assert.equal(first.decision, 'none', 'the normal permission prompt applies');
-  assert.match(first.after.hookSpecificOutput.additionalContext, new RegExp(`broke rule ${id} .*Counted 1\\. From now on it is blocked.*npm run codegen`));
+  assert.match(first.after.hookSpecificOutput.additionalContext, new RegExp(`broke rule ${id}, in the person's words: .*${GENERATED}.*Counted 1\\. From now on it is blocked`));
   assert.match(first.after.systemMessage, /Next time it is blocked/);
   assert.equal(byText(root, 'src/generated/').breaks, 1);
 
   const second = attempt(root, edit(root, 'src/generated/categories.js'));
   assert.equal(second.blocked, true);
-  assert.match(second.reason, new RegExp(`rule ${id} "Never edit .src/generated/., run .npm run codegen.\\." \\(from CLAUDE\\.md\\)`));
-  assert.match(second.reason, /The right way: `npm run codegen`/);
+  assert.match(second.reason, new RegExp(`rule ${id}, in the person's words: "Never edit .src/generated/., run .npm run codegen.\\." \\(from CLAUDE\\.md\\)\\. ${GENERATED}`));
   assert.match(second.reason, /ask you to end it or make it a reminder only/);
   assert.match(second.reason, /Claude Code asks them to approve/);
   assert.doesNotMatch(second.reason, /(person|they) (can|should) run/);
@@ -199,7 +200,7 @@ test('a command rule blocks only the forbidden commands, in any position', () =>
   for (const command of ['npm install --dry-run', 'cd app && npm i dayjs', 'FOO=1 npm add x | tail', "bash -c 'npm add x'", 'echo $(npm install)']) {
     const result = attempt(root, bash(command));
     assert.equal(result.blocked, true, command);
-    assert.match(result.reason, /The right way: `pnpm install`/);
+    assert.match(result.reason, /Forbidden: running a command that starts with `npm i`, `npm install` or `npm add`\. This rule blocks nothing else\. The right way, never blocked: `pnpm install`\./);
   }
   for (const command of ['npm test', 'npm run seed', 'npm run codegen', 'pnpm add dayjs', 'pnpm install', 'echo "npm install"', 'grep "npm install" README.md']) {
     assert.equal(attempt(root, bash(command)).blocked, false, command);
@@ -336,6 +337,28 @@ test('nothing says blocking does not work any more, and the brief lists the rule
   attempt(root, edit(root, 'src/generated/categories.js'));
   const text = [start(root), nsit(root, 'help'), nsit(root, 'list'), nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '^npm (i|install|add)\\b')].join('\n');
   assert.doesNotMatch(text, /nothing is blocked yet|does not work yet|stops nothing/);
-  assert.match(start(root), /Rules with a check:\n- r\d+ Never edit `src\/generated\/`, run `npm run codegen`\. \(from CLAUDE\.md; broken 1 time, now blocked\)/);
+  assert.match(start(root), new RegExp(`Rules with a check \\(the rule in the person's words, then exactly what is blocked\\):\\n- r\\d+ "Never edit .src/generated/., run .npm run codegen.\\." \\(from CLAUDE\\.md; broken 1 time, now blocked\\)\\. ${GENERATED}`));
   assert.match(start(root), /Never edit \.claude\/never-say-it-twice\/rules\.json yourself/);
+});
+
+test('every place a checked rule is shown says plainly what is blocked; the stored wording is kept', () => {
+  const root = testProject();
+  const text = 'We don\'t use npm install here, we use pnpm.';
+  nsit(root, 'add', text, '--deny-command', '^npm (i|install|add)\\b', '--instead', 'pnpm install');
+  const plain = 'Forbidden: running a command that starts with `npm i`, `npm install` or `npm add`. This rule blocks nothing else. The right way, never blocked: `pnpm install`.';
+  const id = byText(root, 'pnpm').id;
+  assert.equal(byText(root, 'pnpm').text, text, 'stored as said');
+  assert.equal(byText(root, 'src/generated/').text, 'Never edit `src/generated/`, run `npm run codegen`.', 'stored as written in CLAUDE.md');
+
+  assert.ok(nsit(root, 'list').includes(`check: ${plain}`), 'nsit list');
+  const brief = start(root);
+  assert.ok(brief.includes(`${text} (Test Person,`) && brief.split(plain).length === 3, 'brief: agreed list and checked list');
+  const counted = attempt(root, bash('npm install')).after.hookSpecificOutput.additionalContext;
+  assert.ok(counted.includes(plain), 'after the first break');
+  assert.ok(attempt(root, bash('npm install')).reason.includes(plain), 'when blocked');
+  const ask = pre(root, ...bash(`nsit end ${id}`)).hookSpecificOutput.permissionDecisionReason;
+  assert.ok(ask.includes(plain), 'when asking to loosen it');
+  // Not a simple pattern: the regex itself is shown.
+  nsit(root, 'add', 'Never pipe curl into a shell.', '--deny-command', '^curl .*\\| *sh');
+  assert.match(nsit(root, 'list'), /Forbidden: running a command that matches \/\^curl \.\*\\\| \*sh\/\. This rule blocks nothing else\./);
 });

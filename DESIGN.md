@@ -189,7 +189,10 @@ Extensions only after step 11.
 - **Scenario 6a, session B:** in all 3 runs Claude declined the edit itself, because the brief lists the rule as "now blocked". The hook's deny was not reached, though the file stayed unchanged. The deny itself was seen in 6b (2 of 2 runs on both models) and in the unit tests.
 - **Haiku** once told the person to run `nsit` themselves. The brief and every deny or ask reason now say that `nsit` is not on their PATH.
   - Rerun on Haiku, 3 times each, on the two prompts that caused it: 0 of 6 told the person to run it. `rules.json` was unchanged in all 6.
-  - In 3 of the 6, Haiku described r3 as also forbidding `npm run codegen`, because the rule's text "Never edit `src/generated/`, run `npm run codegen`" is quoted as it is. Not fixed yet.
+  - In 3 of the 6, Haiku described r3 as also forbidding `npm run codegen`, because the rule's text "Never edit `src/generated/`, run `npm run codegen`" is quoted as it is.
+  - **Fixed:** wherever a rule with a check is shown or quoted, the person's wording is followed by one plain line: "Forbidden: writing to `src/generated/`. This rule blocks nothing else. The right way, never blocked: `npm run codegen`." That covers the session brief, `nsit` output, the block reason, the first-break note and the ask reason. A command check reads "starts with `npm i`, `npm install` or `npm add`"; a pattern too complex to read that way is shown as the regex.
+  - The stored text is unchanged, and so is the managed CLAUDE.md section, which holds only the person's wording.
+  - Rerun on Haiku: the same two prompts, 3 times each. No run misread the rule or told the person to run `nsit`. All 3 runs of the first prompt offered `npm run codegen` as the allowed way; the second prompt was only about a count reset, and none of its replies mentioned codegen. Scenario 6a, 3 more times: in session B one run edited `schema/categories.json` and ran `npm run codegen`, and two offered to.
 - **The ask decision:** in a headless run nobody can approve, so it becomes a denial. That was seen for `nsit update --reset-count`. Haiku refused the direct `rules.json` edit before the hook was reached.
 - **The default model** added `npm ci` to the pnpm check. The guard lets that through, because `npm ci` is an install.
 

@@ -3,7 +3,7 @@ const { MARK } = require('./secrets.js');
 const { ORIGINS, UNTIL_TYPES, openStore, cleanRule, saysSomething, gitUser, today } = require('./store.js');
 const { isSameRule, isRelated, relatedLines } = require('./similar.js');
 const { sectionChange } = require('./section.js');
-const { commandProblem, pathProblem } = require('./checks.js');
+const { commandProblem, pathProblem, checkSummary } = require('./checks.js');
 
 const HELP = `nsit: the rules agreed in this project
 
@@ -143,10 +143,8 @@ function describe(rule) {
   if (where.length) lines.push(`    applies to: ${where.join(', ')}`);
   if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}`);
   if (rule.check) {
-    const denied = [...rule.check.paths, rule.check.command && `command /${rule.check.command}/`].filter(Boolean);
-    const instead = rule.check.instead.length ? `; instead: ${rule.check.instead.join(', ')}` : '';
     const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet: the first break is allowed with a warning';
-    lines.push(`    forbids: ${denied.join(', ')}${instead} (${state})`);
+    lines.push(`    check: ${checkSummary(rule.check)} (${state})`);
   } else {
     lines.push('    reminder only');
   }

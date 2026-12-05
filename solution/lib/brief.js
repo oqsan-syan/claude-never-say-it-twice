@@ -1,5 +1,6 @@
 // The text the hooks give Claude. Claude is the one who judges whether a remark is worth keeping.
 const { ruleLine } = require('./section.js');
+const { checkSummary } = require('./checks.js');
 
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
 
@@ -47,7 +48,7 @@ function sessionBrief(store) {
     const shown = [];
     for (const rule of shownNow) {
       const topic = rule.where.keywords.length ? ` Topic: ${rule.where.keywords.join(', ')}.` : '';
-      const line = ruleLine(rule) + topic;
+      const line = ruleLine(rule) + topic + (rule.check ? ` ${checkSummary(rule.check)}` : '');
       room -= line.length + 1;
       if (room < 0) break;
       shown.push(line);
@@ -63,9 +64,9 @@ function sessionBrief(store) {
     const lines = checked.slice(0, 20).map((rule) => {
       const from = rule.origin === 'claude-md' ? 'from CLAUDE.md' : `${rule.who || 'the user'}, ${rule.when}`;
       const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, now blocked` : 'not broken yet';
-      return `- ${rule.id} ${oneLine(rule.text)} (${from}; ${state})`;
+      return `- ${rule.id} "${oneLine(rule.text)}" (${from}; ${state}). ${checkSummary(rule.check)}`;
     });
-    parts.push(['Rules with a check:', ...lines].join('\n'));
+    parts.push(['Rules with a check (the rule in the person\'s words, then exactly what is blocked):', ...lines].join('\n'));
   }
   return parts.join('\n\n').slice(0, LIMIT);
 }

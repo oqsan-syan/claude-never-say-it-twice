@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { STORE, findRoot, openStore } = require('./store.js');
 const { createGate } = require('./secrets.js');
-const { WRITE_TOOLS, actionOf, analyseBash, breaksIn, touches } = require('./checks.js');
+const { WRITE_TOOLS, actionOf, breaksIn, touches, checkSummary } = require('./checks.js');
 const { checkedLinesRemoved } = require('./claude-md.js');
 const { real } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
@@ -19,17 +19,17 @@ function source(rule) {
 
 function ruleRef(rule) {
   const why = rule.why ? ` Why: ${oneLine(rule.why).replace(/\.$/, '')}.` : '';
-  return `rule ${rule.id} "${oneLine(rule.text)}" (${source(rule)}).${why}`;
+  const check = rule.check ? ` ${checkSummary(rule.check)}` : '';
+  return `rule ${rule.id}, in the person's words: "${oneLine(rule.text)}" (${source(rule)}).${why}${check}`;
 }
 
 // If the person can't approve (a run with no one to ask), Claude must not send them to a terminal.
 const PERSON = ' If this is not approved, do not tell the person to do it themselves (nsit is not on their PATH): they can ask you again and approve it at the prompt.';
 
-const insteadOf = (rule) => (rule.check?.instead.length ? ` The right way: ${rule.check.instead.map((c) => `\`${c}\``).join(' or ')}.` : '');
 
 // The text Claude gets when an action is blocked. The person sees it too.
 function denyReason(rules) {
-  const lines = rules.map((rule) => `Blocked by never-say-it-twice: ${ruleRef(rule)} It was already broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, so it is now blocked.${insteadOf(rule)}`);
+  const lines = rules.map((rule) => `Blocked by never-say-it-twice: ${ruleRef(rule)} It was already broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, so it is now blocked.`);
   lines.push(
     'Do not try another way to do the same thing (another tool, sed, a script, a copy). Tell the person which rule blocked it and what to do instead. ' +
       'If the person says the rule is wrong, they can ask you to end it or make it a reminder only; you then run `nsit end <id>` or `nsit update <id> --reminder-only`, and Claude Code asks them to approve that command. nsit is not on their PATH, so never tell them to run it themselves. Never change the rule unless they ask.',
@@ -195,7 +195,7 @@ function after(input) {
 
   const lines = broken.map((rule) => {
     const counted = store.find(rule.id).breaks;
-    return `never-say-it-twice: this broke ${ruleRef(rule)} Counted ${counted}. From now on it is blocked, in every session.${insteadOf(rule)}`;
+    return `never-say-it-twice: this broke ${ruleRef(rule)} Counted ${counted}. From now on it is blocked, in every session.`;
   });
   lines.push('Tell the person in one line that this broke the rule and that next time it will be blocked.');
   return {
