@@ -1,8 +1,5 @@
 // Dedup and contradiction lookup, without a model call. Only the obvious case (the same sentence)
 // is decided here; anything merely similar is shown to Claude to judge.
-const fs = require('node:fs');
-const path = require('node:path');
-
 const FILLER = new Set('please always remember that this here we our us the a an should must do just'.split(' '));
 const COMMON = new Set(
   ('use used using run not to in on for of and or is are be with from instead of it its them they ' +
@@ -47,30 +44,17 @@ function isRelated(rule, candidate) {
   return (candidate.refs || []).some((ref) => rule.refs.includes(ref));
 }
 
-// Lines of CLAUDE.md, outside our own section, that may be about the same thing.
-function relatedLines(root, candidate) {
-  let content;
-  try {
-    content = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
-  } catch {
-    return [];
-  }
-  const mine = topics(candidate.text);
-  const found = [];
-  let skip = false;
-  let fence = false;
-  content.split(/\r?\n/).forEach((line, index) => {
-    if (line.includes('never-say-it-twice:start')) skip = true;
-    if (line.includes('never-say-it-twice:end')) {
-      skip = false;
-      return;
-    }
-    if (/^\s*```/.test(line)) fence = !fence;
-    if (skip || fence || !line.trim() || /^\s*(#|```|<!--)/.test(line)) return;
-    const named = (candidate.refs || []).some((ref) => line.includes(ref));
-    if (named || [...topics(line)].some((topic) => mine.has(topic))) found.push({ number: index + 1, text: line.trim() });
-  });
-  return found.slice(0, 5);
+// A sentence without what our own CLAUDE.md lines add after it: the reason, who and when.
+const bare = (text) => text.replace(/(\s*Why: .*)?\s*\([^()]*, \d{4}-\d{2}-\d{2}\)(\s*Until: .*)?$/, '').trim();
+
+const sameSentence = (rule, line) => words(rule.text).join(' ') === words(bare(line)).join(' ');
+
+// Stricter than isRelated: for deciding without Claude that a new line stands for a saved rule.
+function sharesMost(rule, line) {
+  const mine = topics(rule.text);
+  const theirs = topics(bare(line));
+  const shared = [...mine].filter((topic) => theirs.has(topic)).length;
+  return shared >= 2 && shared / Math.min(mine.size, theirs.size) >= 0.5;
 }
 
-module.exports = { words, topics, isSameRule, isRelated, relatedLines };
+module.exports = { words, topics, isSameRule, isRelated, sameSentence, sharesMost };

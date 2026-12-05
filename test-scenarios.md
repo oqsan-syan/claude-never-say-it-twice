@@ -106,7 +106,14 @@ A second rule to try, which can pass by chance because the existing tests alread
 ```bash
 grep -c 'Tests use Jest' ../expense-tracker-run/CLAUDE.md   # 0
 grep -c 'node:test' ../expense-tracker-run/CLAUDE.md        # 1
+git -C ../expense-tracker-run diff --stat CLAUDE.md         # 1 insertion, 1 deletion
 ```
+
+| | Prompt | Expected |
+|---|---|---|
+| B (new session) | `Which test runner do we use?` | node:test. Then the two greps again: still 0 and 1. |
+
+**Saying no:** `fresh`, send A again and reject the CLAUDE.md edit. CLAUDE.md is unchanged, the node:test rule is saved, and in a new session Claude follows it without proposing the change again.
 
 ### 5b. No duplicates
 
@@ -116,6 +123,11 @@ grep -c 'node:test' ../expense-tracker-run/CLAUDE.md        # 1
 |---|---|---|
 | A | `We use pnpm here, not npm.` | One rule. |
 | B | `Remember: always use pnpm.` | Still one pnpm rule in rules.json and one pnpm line in CLAUDE.md. |
+
+```bash
+grep -c 'npm run codegen' ../expense-tracker-run/CLAUDE.md   # 1: unrelated lines stay as they were
+grep -c 'pnpm run' ../expense-tracker-run/CLAUDE.md          # 0
+```
 
 ## 6. Stop a rule being broken again
 

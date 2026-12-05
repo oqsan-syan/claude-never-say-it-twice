@@ -291,8 +291,8 @@ test('removing or rewording the CLAUDE.md line behind a check asks the person', 
   assert.match(removes.hookSpecificOutput.permissionDecisionReason, /removes or rewords the CLAUDE\.md line behind rule/);
   assert.equal(decision(pre(root, 'Write', { file_path: file, content: '# expense-tracker\n' })), 'ask');
   assert.equal(decision(pre(root, ...bash("sed -i '' '/generated/d' CLAUDE.md"))), 'ask');
-  // Other changes to CLAUDE.md are not the plugin's business.
-  assert.equal(decision(pre(root, 'Edit', { file_path: file, old_string: '- Tests use Jest.\n', new_string: '- Tests use node:test.\n' })), 'none');
+  // Adding a line is not asked about.
+  assert.equal(decision(pre(root, 'Edit', { file_path: file, old_string: '- Tests use Jest.\n', new_string: '- Tests use Jest.\n- Dates are ISO.\n' })), 'none');
 });
 
 // --- secrets written by hand ---
@@ -312,7 +312,7 @@ test('a secret written into CLAUDE.md, .claude/ or a memory folder is blocked; e
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /Write \[secret\] where the value is/);
     assert.doesNotMatch(out.hookSpecificOutput.permissionDecisionReason, new RegExp(`${fake.github}|${env.DB_PASSWORD}|${env.API_KEY}`));
   }
-  assert.equal(decision(pre(root, 'Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '- Tests use Jest.', new_string: '- Tests use Jest. The token is [secret].' })), 'none');
+  assert.equal(decision(pre(root, 'Edit', { file_path: path.join(root, 'CLAUDE.md'), old_string: '- Tests use Jest.', new_string: '- Tests use Jest.\n- The token is [secret].' })), 'none');
   assert.equal(decision(pre(root, 'Write', { file_path: path.join(root, 'src', 'config.js'), content: `const port = ${env.PORT};` })), 'none');
 });
 

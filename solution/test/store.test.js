@@ -86,7 +86,7 @@ test('points at CLAUDE.md lines on the same topic, outside our own section', () 
   ].join('\n');
   const root = project({ claudeMd });
   const { out } = nsit(root, 'add', 'Tests use node:test, not Jest.');
-  assert.match(out, /line 2: - Tests use Jest\./);
+  assert.match(out, /line 2: Tests use Jest\./);
   assert.doesNotMatch(out, /Keep functions small|generated text/);
   assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), claudeMd);
 });

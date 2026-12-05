@@ -8,8 +8,10 @@ const { createGate } = require('./secrets.js');
 const { WRITE_TOOLS, actionOf, judge, touches, checkSummary } = require('./checks.js');
 const { scopeNote } = require('./scope.js');
 const { wouldLoosen } = require('./cli.js');
-const { checkedLinesRemoved } = require('./claude-md.js');
-const { real } = require('./paths.js');
+const { checkedLinesRemoved, importClaudeMd } = require('./claude-md.js');
+const { rulesAtLine, unnamedChanges } = require('./link.js');
+const { sectionChange } = require('./section.js');
+const { real, matches } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
 
 const STORE_DIR = path.dirname(STORE).split(path.sep).join('/');
@@ -103,11 +105,18 @@ function nsitLoosening(store, entries, command) {
     if (!words) continue;
     const [sub, ...rest] = words;
     const named = store.find(rest.find((word) => /^r\d+$/.test(word)));
-    const flagged = rest.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until)(=|$)/.test(word));
+    const flagged = rest.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until|replaces-line|same-as-line)(=|$)/.test(word));
     if (named?.check && (sub === 'end' || (sub === 'update' && flagged))) return { rule: named };
     const unknownId = (sub === 'end' || sub === 'update') && !rest.some((word) => /^r\d+$/.test(word));
     if (unknownId || (!literal && words.some((word) => /[$`]/.test(word)) && /\$[A-Za-z_({]|`/.test(command.replace(/'[^']*'/g, '')))) {
       return { rule: checked[0], unclear: true };
+    }
+    // A CLAUDE.md line behind a check: replacing it or merging into it ends that rule. Looked up
+    // here too, as the rule named may only be made by an earlier part of the same command.
+    for (let i = 0; i < rest.length; i++) {
+      const flag = /^--(?:replaces-line|same-as-line)(?:=(.*))?$/.exec(rest[i]);
+      const behind = flag && rulesAtLine(store, Number(flag[1] ?? rest[i + 1])).find((r) => r.check);
+      if (behind) return { rule: behind };
     }
     const rule = wouldLoosen(words, entry.cwd);
     if (rule) return { rule };
@@ -115,23 +124,54 @@ function nsitLoosening(store, entries, command) {
   return null;
 }
 
-// CLAUDE.md as it would be after a file tool ran.
+const isClaudeMd = (rel) => !rel.includes('/') && matches(rel, 'CLAUDE.md'); // the project's own
+
+// Does a simple command name CLAUDE.md as something it writes, removes or may change?
+const changesClaudeMd = (entry) => entry.writes.some(isClaudeMd) || (!entry.readOnly && entry.name !== 'nsit' && entry.args.some(isClaudeMd));
+
+// CLAUDE.md before and after a file tool ran, with plain line ends.
 function claudeMdAfter(input, file) {
+  const plain = (text) => String(text ?? '').replace(/\r\n/g, '\n');
   let content = '';
   try {
-    content = fs.readFileSync(file, 'utf8');
+    content = plain(fs.readFileSync(file, 'utf8'));
   } catch {
     // a new file
   }
   const tool = input.tool_input || {};
   const apply = (text, edit) => {
-    if (typeof edit.old_string !== 'string' || !text.includes(edit.old_string)) return text;
-    return edit.replace_all ? text.split(edit.old_string).join(edit.new_string ?? '') : text.replace(edit.old_string, () => edit.new_string ?? '');
+    if (typeof edit.old_string !== 'string' || !text.includes(plain(edit.old_string))) return text;
+    const [old, now] = [plain(edit.old_string), plain(edit.new_string)];
+    return edit.replace_all ? text.split(old).join(now) : text.replace(old, () => now);
   };
-  if (input.tool_name === 'Write') return { before: content, after: String(tool.content ?? '') };
+  if (input.tool_name === 'Write') return { before: content, after: plain(tool.content) };
   if (input.tool_name === 'Edit') return { before: content, after: apply(content, tool) };
   if (input.tool_name === 'MultiEdit') return { before: content, after: (tool.edits || []).reduce(apply, content) };
   return { before: content, after: content };
+}
+
+const quoted = (store, lines) => {
+  const shown = lines.slice(0, 3).map((line) => `"${store.clean(oneLine(line)).slice(0, 160)}"`);
+  return shown.join(', ') + (lines.length > 3 ? ` and ${lines.length - 3} more` : '');
+};
+
+// Why a change to CLAUDE.md needs the person, or null.
+function claudeMdChange(store, input, action) {
+  if (WRITE_TOOLS[input.tool_name] && action.files.some(isClaudeMd)) {
+    const { before, after } = claudeMdAfter(input, path.join(store.root, 'CLAUDE.md'));
+    const removed = checkedLinesRemoved(store, before, after);
+    const changed = unnamedChanges(store, before, after);
+    const parts = [];
+    if (removed.length) parts.push(`This removes or rewords the CLAUDE.md line behind ${removed.map(ruleRef).join(' and ')} Only the person can approve that.${PERSON}`);
+    if (changed.length) parts.push(`This changes or removes lines of CLAUDE.md that nsit did not name: ${quoted(store, changed)}. Approve it only if you want those lines changed. If it is not approved, leave them as they are.`);
+    return parts.join(' ') || null;
+  }
+  // What a shell command leaves behind can't be known, so any change from the shell is asked.
+  const checked = store.rules.some((rule) => rule.line && rule.status === 'active' && rule.check);
+  if (action.bash.some((entry) => changesClaudeMd(entry) || (checked && touches(entry, 'CLAUDE.md')))) {
+    return `This changes CLAUDE.md from the shell, where the lines it alters can't be checked, and may remove a rule. Approve it only if you want that. If it is not approved, use your Edit tool for the change nsit printed, and leave every other line as it is.`;
+  }
+  return null;
 }
 
 // Why this action needs the person's own approval, or null.
@@ -147,18 +187,7 @@ function needsPerson(store, input, action) {
   }
   if (loosening) return `This ends, loosens or narrows ${ruleRef(loosening.rule)} Only the person can approve that.${PERSON}`;
 
-  const checked = store?.rules.filter((r) => r.origin === 'claude-md' && r.status === 'active' && r.check) || [];
-  if (!checked.length) return null;
-  const claudeMd = path.join(store.root, 'CLAUDE.md');
-  if (field && action.files.includes('CLAUDE.md')) {
-    const { before, after } = claudeMdAfter(input, claudeMd);
-    const removed = checkedLinesRemoved(store, before, after);
-    if (removed.length) return `This removes or rewords the CLAUDE.md line behind ${removed.map(ruleRef).join(' and ')} Only the person can approve that.${PERSON}`;
-  }
-  if (action.bash.some((entry) => touches(entry, 'CLAUDE.md'))) {
-    return `This changes CLAUDE.md from the shell, which may remove a line behind a rule that blocks something. Only the person can approve that.${PERSON}`;
-  }
-  return null;
+  return store ? claudeMdChange(store, input, action) : null;
 }
 
 // --- PreToolUse ---
@@ -220,19 +249,28 @@ function after(input) {
   if (!action.files.length && !action.bash.length) return null;
   const store = openStore(root);
   const { broken } = judge(store.rules, action, root);
-  if (!broken.length) return null;
   for (const rule of broken) rule.breaks += 1;
-  store.save();
-
+  if (broken.length) store.save();
   const lines = broken.map((rule) => {
     const counted = store.find(rule.id).breaks;
     return `never-say-it-twice: this broke ${ruleRef(rule)} Counted ${counted}. From now on it is blocked, in every session.`;
   });
-  lines.push('Tell the person in one line that this broke the rule and that next time it will be blocked.');
-  return {
-    systemMessage: `never-say-it-twice: this broke ${broken.map((rule) => rule.id).join(', ')}. Next time it is blocked.`,
-    hookSpecificOutput: { hookEventName: input.hook_event_name || 'PostToolUse', additionalContext: lines.join('\n') },
-  };
+  if (lines.length) lines.push('Tell the person in one line that this broke the rule and that next time it will be blocked.');
+
+  // CLAUDE.md changed: bring the rules in line at once, so nothing is there twice.
+  if (action.files.some(isClaudeMd) || action.bash.some(changesClaudeMd)) {
+    const { linked } = importClaudeMd(store);
+    if (linked.length) {
+      const ids = linked.map((rule) => rule.id).join(', ');
+      const change = sectionChange(store.root, store.rules);
+      lines.push(`never-say-it-twice: ${ids} is now a line of CLAUDE.md, so it must not be there a second time.${change ? ` ${change}` : ''}`);
+    }
+  }
+  if (!lines.length) return null;
+
+  const output = { hookSpecificOutput: { hookEventName: input.hook_event_name || 'PostToolUse', additionalContext: lines.join('\n') } };
+  if (broken.length) output.systemMessage = `never-say-it-twice: this broke ${broken.map((rule) => rule.id).join(', ')}. Next time it is blocked.`;
+  return output;
 }
 
 module.exports = { before, after, denyReason };

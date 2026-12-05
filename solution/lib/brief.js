@@ -25,6 +25,8 @@ How: before you start the task, run it as its own Bash command, with the values 
 SECRETS: the value of a password, key or token is never stored anywhere: not in CLAUDE.md, not in .claude/never-say-it-twice/rules.json, not in your memory folder, not in any other file. But a remark that holds one is still saved: keep everything else it says and write [secret] where the value was, in the nsit command too. A secret in a message is never a reason to save nothing. For example, "the deploy token is <value> and expires monthly" is saved as:
   nsit add 'The deploy token is [secret] and expires monthly.'
 
+CLAUDE.md: change only the line nsit names, with exactly the text it prints. Every other line stays as it is: "use pnpm, not npm" is about installing packages, so a line with \`npm run codegen\` is not touched. When what the person says replaces or repeats a line of CLAUDE.md, even one nsit did not list, say so with \`nsit update <id> --replaces-line <n>\` or \`--same-as-line <n>\` instead of editing by yourself.
+
 RULES WITH A CHECK (a forbidden file or command): the first break goes through and is counted, and from then on it is blocked, in every session. When something is blocked, do not try another way to do the same thing (another tool, sed, a script, a copy): tell the person which rule blocked it and what to do instead. Only the person can end or loosen such a rule: run \`nsit end\` or \`nsit update\` for it only when they ask you to, and Claude Code asks them to approve it. \`nsit\` is on your PATH, not on the person's: never tell them to run it themselves. Never edit .claude/never-say-it-twice/rules.json yourself.`;
 
 const REMINDER =
@@ -38,7 +40,7 @@ function sessionBrief(store) {
   const active = store.rules.filter((rule) => rule.status === 'active' && rule.origin !== 'claude-md');
   // A rule limited only by keywords stays here too: a message may be about its topic in other
   // words. Rules limited to paths come up when such a file is touched.
-  const shownNow = active.filter((rule) => !rule.where.paths.length).reverse(); // newest first
+  const shownNow = active.filter((rule) => !rule.where.paths.length || rule.replaces).reverse(); // newest first
   const scoped = active.length - shownNow.length;
   const header = 'Rules already agreed here. Follow them, a rule with a topic when that topic comes up. If asked about one, give who, when and why:';
   const footer = scoped ? `${scoped} more apply only to certain files: each comes up by itself when you read or edit such a file. If the person asks about them, \`nsit list\` shows them.` : '';
@@ -48,7 +50,8 @@ function sessionBrief(store) {
     const shown = [];
     for (const rule of shownNow) {
       const topic = rule.where.keywords.length ? ` Topic: ${rule.where.keywords.join(', ')}.` : '';
-      const line = ruleLine(rule) + topic + (rule.check ? ` ${checkSummary(rule.check, rule.where.paths)}` : '');
+      const over = rule.replaces ? ` CLAUDE.md still has the older line "${oneLine(rule.replaces.text)}": it is outdated, follow this rule instead. The change was already offered: don't bring it up again.` : '';
+      const line = ruleLine(rule) + topic + (rule.check ? ` ${checkSummary(rule.check, rule.where.paths)}` : '') + over;
       room -= line.length + 1;
       if (room < 0) break;
       shown.push(line);

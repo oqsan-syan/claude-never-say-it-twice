@@ -34,7 +34,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `refs`: the paths the rule names.
   - `breaks` and `status`: active, ended or stale.
 - **CLAUDE.md:** one managed section between `<!-- never-say-it-twice:start/end -->`, generated from `rules.json`, holding only the always-on active rules. It is rewritten in place and never added to. Claude makes the change with its Edit tool, so the person approves it.
-  - Left out: rules with a path or keyword scope, and rules imported from CLAUDE.md.
+  - Left out: rules with a path or keyword scope, and rules that already are a line of CLAUDE.md or are waiting to replace one.
   - `nsit add`, `update` and `end` print the section when CLAUDE.md is out of date. If the person declines, the rule is still saved and still in the session brief, and SessionStart does not ask again.
 
 ### Rules the person already wrote in CLAUDE.md
@@ -43,13 +43,22 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - A wrapped line continues its item. Emphasis is removed.
   - The hash is taken after the secret gate, so it can't give a secret away.
   - A line that is gone from CLAUDE.md ends its rule. A reworded line with the same check keeps the old count.
-  - `nsit add` doesn't compare a new rule with imported ones. It shows the CLAUDE.md line instead, to be replaced in place.
+  - `nsit add` doesn't compare a new rule with imported ones. It shows the CLAUDE.md line instead, and Claude picks: replaces, same, or neither.
+- **One rule, one place** (`line` in `rules.json` is the hash of the line a rule is):
+  - `nsit update <id> --replaces-line <n>` prints the old line and the exact new one. The person approves the Edit. Once the old line is gone, its rule ends as "replaced by <id>" and `<id>` is the new line.
+  - Declined: the file stays, the rule is saved and followed instead of the old line (the brief says so), it is not put in the section, and nothing asks again. The old line's block stays.
+  - `--same-as-line <n>`: the line already says it. Nothing is written; the rule takes the line, and any rule behind it ends and hands over its check and count.
+  - `nsit update --text` on a rule that is a line prints the edit for that line.
+  - Safety nets, at import and right after a CLAUDE.md change: a new line with the same sentence, or one that took the place of a line on the same topic, is linked to the saved rule instead of imported. Word matching, so a very different wording gets through.
+- **No unnamed line changes without asking.** An Edit/Write that changes or removes an existing line of the root CLAUDE.md asks the person, unless it is the planned replacement with its exact new line, or our section as `nsit` prints it. Adding lines is not asked.
+  - From Bash, any command that writes or names CLAUDE.md without being read-only asks, appends included: what it leaves behind can't be known.
+  - Not caught: `git checkout .`, `git stash` and the like when no rule behind a line blocks anything, and a script that writes the file.
 - **Spot checks without a model call.** Paths in backticks become `refs`.
   - "never / don't / do not / must not + edit, modify, touch, write…" before a backticked path becomes a path check.
   - "never … run / use `cmd`" becomes a command check, but only if it passes the narrowness guard. "Don't use `npm`" stays reminder only.
   - A backticked command after "run / use / instead" later in the line is the alternative, and is never blocked.
 - **Stale:** a ref that no longer exists, or a line whose hash changed. SessionStart tells Claude which line is stale and asks it to propose a replacement. The person approves the edit.
-- **Outdated:** when a new rule contradicts or repeats a CLAUDE.md line (same topic or ref, found by `nsit add`), `nsit` returns that line. Claude replaces the line with its Edit tool and does not add a new one. The person approves it.
+- **Outdated:** when a new rule contradicts or repeats a CLAUDE.md line (same topic or ref, found by `nsit add`), `nsit` returns that line. See *One rule, one place*. A line that only runs `npm run <script>` doesn't count as about the package manager.
 - **Broken again:** imported lines that have a `check` are counted and blocked like any other rule.
 
 ### Break detection (before the action runs)
@@ -79,7 +88,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - any `nsit add` or `update` that would end, loosen or narrow such a rule: a new allowed command, a changed check, an end condition, another origin, or a path scope added or cut back on a command check. The hook finds this by running the command without writing anything;
   - an `nsit` command filled in by the shell (`$VAR`, backticks), since its effect can't be known;
   - any Edit/Write to `.claude/never-say-it-twice/`, and any Bash command that writes or removes it;
-  - a CLAUDE.md change that removes or rewords a line behind a check.
+  - a CLAUDE.md change that removes or rewords a line behind a check;
+  - `--replaces-line` or `--same-as-line` on a line behind a check, or on a rule with a check. Replacing such a line therefore asks twice: at the command and at the Edit.
 
   Not covered: `git stash` or `git reset --hard` with no path.
 - **When the hook fails, nothing is blocked.**
@@ -153,6 +163,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 7. **Job 5: clean.** Replace contradicting CLAUDE.md lines with approval, and no duplicates.
    **Done when:** scenario 5 passes, and CLAUDE.md has no Jest line and no duplicate.
    - Don't change an existing CLAUDE.md line unless the new rule contradicts it.
+   - Added before building: `--replaces-line` and `--same-as-line` never end or loosen a blocking rule without asking, and the CLAUDE.md guard covers Bash.
    - Found in step 5: if Claude replaces a CLAUDE.md line *and* saves the rule with `nsit add`, the rule can appear twice in CLAUDE.md: the replaced line, and a line in the managed section. On the next start the new line is also imported.
 8. **Job 4: learn from failure.** PostToolUseFailure, then success, then a lesson.
    **Done when:** scenario 4 passes, and the saved lesson holds no error output.
@@ -212,6 +223,13 @@ Extensions only after step 11.
 - **PreToolUse context on Read** reaches Claude.
 - **A gap closed:** `nsit update --instead` and a repeated `nsit add` could loosen a blocking rule without asking.
 - The sample DB version of scenario 3 was not run: the existing tests already use the sample DB, so it can pass by chance.
+
+## Found in step 7
+- **Headless, scenario 5,** 2 tries each on the default model and Haiku.
+  - 5a, 4 of 4: Claude ran `--replaces-line` and made the printed edit. One line removed, one added, one node:test line, and the next start imported nothing new.
+  - 5b, 4 of 4: one pnpm rule, one pnpm line, no existing line changed. In session B Claude saw the rule in the brief and did not add it again.
+  - Saying no (edit not auto-accepted), 1 try each: CLAUDE.md unchanged, the rule saved as pending.
+  - No run reached `--same-as-line` or the guard: only the unit tests cover them. The 5a session B prompt was not run with a model.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.

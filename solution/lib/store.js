@@ -64,7 +64,12 @@ function cleanRule(rule, clean) {
     const when = /^\d{4}-\d{2}-\d{2}$/.test(rule.ended.when) ? rule.ended.when : today();
     result.ended = { when, reason: sentence(rule.ended.reason) };
   }
-  if (/^[0-9a-f]{8,64}$/.test(rule.line)) result.line = rule.line;
+  const hash = (value) => /^[0-9a-f]{8,64}$/.test(value);
+  if (hash(rule.line)) result.line = rule.line;
+  // A CLAUDE.md line this rule is to replace: its hash and words, and the hash of the new line.
+  if (rule.replaces && hash(rule.replaces.line) && hash(rule.replaces.wanted)) {
+    result.replaces = { line: rule.replaces.line, wanted: rule.replaces.wanted, text: sentence(rule.replaces.text) };
+  }
   return result;
 }
 

@@ -7,14 +7,15 @@ const path = require('node:path');
 const { START, END } = require('./section.js');
 const { commandProblem, pathProblem } = require('./checks.js');
 const { today } = require('./store.js');
+const { topics, sameSentence, sharesMost } = require('./similar.js');
 
 const MAX_TEXT = 400;
 
-// The rule-like items in a CLAUDE.md: [{ text, number }], number being the first line.
+// The rule-like items in a CLAUDE.md: [{ text, number, end }], its first and last line.
 function items(content) {
   const lines = String(content).replace(/^﻿/, '').split(/\r\n|\r|\n/);
   const found = [];
-  let current = null; // the item being read: { text, number, indent }
+  let current = null; // the item being read: { text, number, end, indent }
   let fence = null; // the opening fence of a code block we are in
   let comment = false;
   let ours = false;
@@ -119,12 +120,13 @@ function items(content) {
       .trim();
     if (listItem || /^>/.test(line)) {
       close();
-      if (text) current = { text, number: i + 1, indent };
+      if (text) current = { text, number: i + 1, end: i + 1, indent };
     } else if (current && (!wasBlank || indent > current.indent)) {
       current.text += ` ${text}`; // a wrapped line goes on with the item
+      current.end = i + 1;
     } else {
       close();
-      if (text) current = { text, number: i + 1, indent };
+      if (text) current = { text, number: i + 1, end: i + 1, indent };
     }
   }
   close();
@@ -220,38 +222,100 @@ function readClaudeMd(root) {
 }
 
 const GONE = 'line no longer in CLAUDE.md';
+const REPLACED = 'replaced by ';
 
-// Brings the store in line with CLAUDE.md. Returns { added, ended } and saves if anything changed.
+const sameCheck = (a, b) => Boolean(a && b) && JSON.stringify([a.paths, a.command || null]) === JSON.stringify([b.paths, b.command || null]);
+
+function endRule(rule, reason) {
+  rule.status = 'ended';
+  rule.ended = { when: today(), reason };
+}
+
+// The new line that most likely took the place of a replaced one: the only one, else the closest.
+function successor(fresh, rule) {
+  if (fresh.length === 1) return fresh[0];
+  const mine = topics(rule.text);
+  const score = (item) => [...topics(item.text)].filter((topic) => mine.has(topic)).length;
+  const best = [...fresh].sort((a, b) => score(b) - score(a))[0];
+  return best && score(best) ? best : null;
+}
+
+// Finishes the replacements nsit named: once the old line is gone, its rule ends and the new one
+// stands where it was. Until then the old rule, and its block, stay.
+function settleReplacements(store, lines, present, claimed) {
+  let changed = false;
+  for (const rule of store.rules.filter((r) => r.status === 'active' && r.replaces)) {
+    const { line: old, wanted } = rule.replaces;
+    const there = present.has(old);
+    // A rule whose own wording changed keeps its old line until that line is gone.
+    if (rule.line === old && there) continue;
+    let now = lines.find((item) => item.line === wanted);
+    if (!there && !now) now = successor(lines.filter((item) => !claimed.has(item.line)), rule);
+    if (now && rule.line !== now.line) {
+      rule.line = now.line;
+      claimed.add(now.line);
+      if (!rule.check) rule.check = spotCheck(now.text);
+      changed = true;
+    }
+    if (there) continue;
+    for (const other of store.rules.filter((r) => r !== rule && r.status === 'active' && r.line === old)) {
+      if (sameCheck(other.check, rule.check)) rule.breaks = Math.max(rule.breaks, other.breaks);
+      endRule(other, `${REPLACED}${rule.id}`);
+    }
+    if (rule.line === old) delete rule.line;
+    delete rule.replaces;
+    changed = true;
+  }
+  return changed;
+}
+
+// Brings the store in line with CLAUDE.md. Returns { added, ended, linked } and saves if anything
+// changed. `linked` are saved rules that a new line turned out to stand for.
 function importClaudeMd(store) {
   const content = readClaudeMd(store.root);
-  if (content === null) return { added: [], ended: [] }; // unreadable: change nothing
-  const lines = items(content).map((item) => ({ ...item, line: lineHash(item.text, store.clean) }));
-  const present = new Set(lines.map((item) => item.line));
-  const imported = store.rules.filter((rule) => rule.origin === 'claude-md');
   const added = [];
   const ended = [];
-  let changed = false;
+  const linked = [];
+  if (content === null) return { added, ended, linked }; // unreadable: change nothing
+  const lines = items(content).map((item) => ({ ...item, line: lineHash(item.text, store.clean) }));
+  const present = new Set(lines.map((item) => item.line));
+  const claimed = new Set(store.rules.map((rule) => rule.line).filter(Boolean));
+  let changed = settleReplacements(store, lines, present, claimed);
 
   // Lines that are gone end their rules. A line that comes back brings its rule back.
-  for (const rule of imported) {
+  for (const rule of store.rules.filter((r) => r.line && !r.replaces)) {
+    const reason = rule.ended?.reason || '';
     if (rule.status === 'active' && !present.has(rule.line)) {
-      rule.status = 'ended';
-      rule.ended = { when: today(), reason: GONE };
+      endRule(rule, GONE);
       ended.push(rule);
-    } else if (rule.status === 'ended' && rule.ended?.reason === GONE && present.has(rule.line)) {
+    } else if (rule.status === 'ended' && (reason === GONE || reason.startsWith(REPLACED)) && present.has(rule.line)) {
       rule.status = 'active';
       delete rule.ended;
       changed = true;
     }
   }
 
-  const known = new Set(imported.map((rule) => rule.line));
+  const known = new Set([...claimed, ...store.rules.map((rule) => rule.line).filter(Boolean)]);
   for (const item of lines) {
     if (known.has(item.line)) continue;
     known.add(item.line);
     const check = spotCheck(item.text);
+    // A line that says what a saved rule says, or that replaced a line about it, stands for that
+    // rule: it is not saved twice.
+    const unplaced = store.rules.filter((r) => r.status === 'active' && r.origin !== 'claude-md' && !r.line && !r.replaces);
+    const fits = (rule) => !check || sameCheck(check, rule.check);
+    let saved = unplaced.find((rule) => sameSentence(rule, item.text) && fits(rule));
+    if (!saved) {
+      saved = unplaced.find((rule) => fits(rule) && sharesMost(rule, item.text) && ended.some((old) => [...topics(old.text)].some((topic) => topics(rule.text).has(topic))));
+      if (saved) for (const old of ended.filter((r) => [...topics(r.text)].some((topic) => topics(saved.text).has(topic)))) old.ended.reason = `${REPLACED}${saved.id}`;
+    }
+    if (saved) {
+      saved.line = item.line;
+      linked.push(saved);
+      continue;
+    }
     // A reworded line with the same check keeps the count of the line it replaced.
-    const before = ended.find((rule) => rule.check && check && JSON.stringify(rule.check.paths) === JSON.stringify(check.paths) && (rule.check.command || null) === check.command);
+    const before = ended.find((rule) => rule.check && check && sameCheck(rule.check, check));
     const rule = store.add({
       text: item.text.length > MAX_TEXT ? `${item.text.slice(0, MAX_TEXT - 1)}…` : item.text,
       who: '',
@@ -263,16 +327,16 @@ function importClaudeMd(store) {
     });
     added.push(rule);
   }
-  if (added.length || ended.length || changed) store.save();
-  return { added, ended };
+  if (added.length || ended.length || linked.length || changed) store.save();
+  return { added, ended, linked };
 }
 
-// For a change to CLAUDE.md: the imported rules with a check whose line would be gone afterwards.
+// For a change to CLAUDE.md: the rules with a check whose line would be gone afterwards.
 function checkedLinesRemoved(store, before, after) {
   const hashes = (content) => new Set(items(content).map((item) => lineHash(item.text, store.clean)));
   const old = hashes(before);
   const now = hashes(after);
-  return store.rules.filter((rule) => rule.origin === 'claude-md' && rule.status === 'active' && rule.check && old.has(rule.line) && !now.has(rule.line));
+  return store.rules.filter((rule) => rule.line && rule.status === 'active' && rule.check && old.has(rule.line) && !now.has(rule.line));
 }
 
 module.exports = { items, lineHash, spotCheck, commandPattern, refsIn, readClaudeMd, importClaudeMd, checkedLinesRemoved, GONE };

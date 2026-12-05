@@ -20,8 +20,9 @@ function ruleLine(rule) {
   return parts.join(' ');
 }
 
-// Only rules that apply everywhere. Rules imported from CLAUDE.md are already written there.
-const inSection = (rule) => rule.status === 'active' && rule.origin !== 'claude-md' && !isScoped(rule);
+// Only rules that apply everywhere. A rule that is a line of CLAUDE.md (imported or linked), or is
+// waiting to replace one, is not written a second time.
+const inSection = (rule) => rule.status === 'active' && rule.origin !== 'claude-md' && !rule.line && !rule.replaces && !isScoped(rule);
 
 function renderSection(rules) {
   const lines = rules.filter(inSection).map(ruleLine);

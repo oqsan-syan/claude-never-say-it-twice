@@ -1,7 +1,8 @@
 // The nsit commands. Messages never repeat raw input: only what has passed the secret gate.
 const { MARK } = require('./secrets.js');
 const { ORIGINS, UNTIL_TYPES, openStore, cleanRule, saysSomething, gitUser, today } = require('./store.js');
-const { isSameRule, isRelated, relatedLines } = require('./similar.js');
+const { isSameRule, isRelated, sameSentence } = require('./similar.js');
+const { itemAt, relatedItems, planReplacement, replacementEdit, sameAs } = require('./link.js');
 const { sectionChange } = require('./section.js');
 const { commandProblem, pathProblem, checkSummary } = require('./checks.js');
 
@@ -24,6 +25,8 @@ Options (repeat the ones marked +):
   --reminder-only         (update) drop the check: never counted or blocked again
   --reset-count           (update) back to 0 breaks: the next one is a warning again
   --everywhere            (update) drop the paths and keywords: it applies everywhere
+  --replaces-line <n>     line n of CLAUDE.md is outdated by this rule: prints the edit to make
+  --same-as-line <n>      line n of CLAUDE.md already says this rule: it is not written twice
   --until branch-merged:<branch> | file-exists:<path> | file-gone:<path> | date:YYYY-MM-DD
   --ref '<path>' +        a path the rule names
   --new                   save even though a similar rule exists
@@ -47,6 +50,8 @@ const FLAGS = {
   '--deny-path': 'denyPaths',
   '--instead': 'instead',
   '--ref': 'refs',
+  '--replaces-line': 'replacesLine',
+  '--same-as-line': 'sameAsLine',
 };
 const REPEATED = ['paths', 'keywords', 'denyPaths', 'instead', 'refs'];
 const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount', '--everywhere': 'everywhere' };
@@ -150,6 +155,8 @@ function describe(rule) {
   } else {
     lines.push('    reminder only');
   }
+  if (rule.replaces) lines.push(`    to replace the CLAUDE.md line: ${rule.replaces.text}`);
+  else if (rule.line) lines.push('    is a line of CLAUDE.md');
   if (rule.status !== 'active') lines.push(`    ${rule.status}${rule.ended ? ` on ${rule.ended.when}: ${rule.ended.reason}` : ''}`);
   return lines.join('\n');
 }
@@ -159,13 +166,55 @@ function notes(store, rule, say) {
   if (!rule.check && /`|\/|\b(never|not|don't|no)\b/i.test(rule.text)) {
     say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
   }
-  const lines = relatedLines(store.root, rule);
-  if (lines.length) {
-    say('CLAUDE.md lines that may be about the same thing:');
-    for (const line of lines) say(`  line ${line.number}: ${store.clean(line.text)}`);
-    say('If one is now wrong or says the same, replace it with your Edit tool. Do not add a second line.');
+  claudeMdNotes(store, rule, say);
+}
+
+// What to do in CLAUDE.md so that the rule is there once at most.
+function claudeMdNotes(store, rule, say) {
+  if (rule.replaces) {
+    const edit = replacementEdit(store, rule);
+    if (edit) say(edit);
+    section(store, say);
+    return;
   }
-  section(store, say);
+  const related = rule.line ? [] : relatedItems(store, rule);
+  if (!related.length) {
+    section(store, say);
+    return;
+  }
+  const same = related.find((item) => sameSentence(rule, item.text));
+  if (same) {
+    say(`CLAUDE.md line ${same.number} already says this. So that it is not written twice, run: nsit update ${rule.id} --same-as-line ${same.number}`);
+    return;
+  }
+  say('CLAUDE.md lines that may be about the same thing:');
+  for (const item of related) say(`  line ${item.number}: ${store.clean(item.text)}`);
+  say(`Do exactly one of these. Sharing a word is not enough to count as the same thing.
+A) ${rule.id} makes one of those lines outdated or contradicts it: nsit update ${rule.id} --replaces-line <number> (it prints the exact edit). Don't edit that line before.
+B) One of them already says what ${rule.id} says: nsit update ${rule.id} --same-as-line <number>
+C) Neither: leave those lines exactly as they are.`);
+  const change = sectionChange(store.root, store.rules);
+  if (change) say(`Then, only in case C: ${change}`);
+}
+
+// --replaces-line and --same-as-line: the CLAUDE.md item named, checked before anything is saved.
+function namedLine(store, options) {
+  if (options.replacesLine !== undefined && options.sameAsLine !== undefined) throw new Refused('Give --replaces-line or --same-as-line, not both.');
+  const value = options.replacesLine ?? options.sameAsLine;
+  if (value === undefined) return null;
+  const item = /^\d+$/.test(value) ? itemAt(store, Number(value)) : null;
+  if (!item) throw new Refused('Not saved: that line of CLAUDE.md holds no rule (outside the never-say-it-twice section). Give the number of the line itself.');
+  return { item, replace: options.replacesLine !== undefined };
+}
+
+function placeRule(store, rule, named) {
+  if (rule.line && rule.line !== named.item.line) throw new Refused(`Not saved: ${rule.id} already is another line of CLAUDE.md.`);
+  if (!named.replace) {
+    sameAs(store, rule, named.item);
+    return;
+  }
+  if (rule.line === named.item.line) throw new Refused(`Not saved: ${rule.id} is that line. To reword it: nsit update ${rule.id} --text '<sentence>'.`);
+  if (!planReplacement(store, rule, named.item.line)) throw new Refused('Not saved: that line already reads as the rule would. Use --same-as-line.');
 }
 
 function section(store, say) {
@@ -182,13 +231,15 @@ function add(store, options, rest, say) {
   const candidate = cleanRule({ ...fields, refs }, store.clean);
   if (!saysSomething(candidate.text)) throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
 
-  // Lines imported from CLAUDE.md are not compared here: relatedLines shows them, to be replaced in place.
+  // Lines imported from CLAUDE.md are not compared here: claudeMdNotes shows them, to be replaced in place.
   const current = store.rules.filter((rule) => rule.status !== 'ended' && rule.origin !== 'claude-md');
+  const named = namedLine(store, options);
   const same = current.find((rule) => isSameRule(rule, candidate));
   if (same) {
     delete fields.text; // keep the wording that is already there
     merge(same, fields);
     same.status = 'active';
+    if (named) placeRule(store, same, named);
     store.save();
     const updated = store.find(same.id);
     say(`Already known, so ${updated.id} was updated and nothing added.\n${describe(updated)}`);
@@ -196,7 +247,7 @@ function add(store, options, rest, say) {
     return;
   }
 
-  const related = options.asNew ? [] : current.filter((rule) => isRelated(rule, candidate));
+  const related = options.asNew || named ? [] : current.filter((rule) => isRelated(rule, candidate));
   if (related.length) {
     say('NOT SAVED yet: a similar rule exists.');
     for (const rule of related.slice(0, 3)) say(describe(rule));
@@ -208,9 +259,11 @@ function add(store, options, rest, say) {
   }
 
   const rule = store.add({ ...fields, refs, who: fields.who?.trim() || gitUser(store.root), when: today() });
+  if (named) placeRule(store, rule, named);
   store.save();
-  say(`Saved.\n${describe(rule)}`);
-  notes(store, rule, say);
+  const saved = store.find(rule.id);
+  say(`Saved.\n${describe(saved)}`);
+  notes(store, saved, say);
 }
 
 function update(store, options, rest, say) {
@@ -230,7 +283,17 @@ function update(store, options, rest, say) {
   if (fields.text !== undefined && !saysSomething(store.clean(fields.text))) {
     throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
   }
+  const named = namedLine(store, options);
+  const reworded = fields.text !== undefined && store.clean(fields.text.trim()) !== rule.text;
   merge(rule, fields);
+  if (named) placeRule(store, rule, named);
+  else if (reworded && (rule.replaces || rule.line)) {
+    // The rule is a line of CLAUDE.md, or is about to be: that line has to change with it.
+    if (planReplacement(store, rule, rule.replaces?.line || rule.line) && rule.origin === 'claude-md') {
+      rule.origin = 'said';
+      rule.who ||= gitUser(store.root);
+    }
+  }
   store.save();
   const updated = store.find(rule.id);
   say(`Updated.\n${describe(updated)}`);
@@ -242,6 +305,7 @@ function end(store, options, rest, say) {
   if (!rule || rest.length !== 1) throw new Refused('Give the id of one rule: nsit end <id> (see nsit list).');
   rule.status = 'ended';
   rule.ended = { when: today(), reason: options.reason || 'ended by hand' };
+  delete rule.replaces;
   store.save();
   say(`Ended.\n${describe(store.find(rule.id))}`);
   section(store, say);
