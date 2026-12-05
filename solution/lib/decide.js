@@ -257,7 +257,6 @@ function before(input) {
   if (ask) return told(pre({ permissionDecision: 'ask', permissionDecisionReason: `never-say-it-twice: ${ask}`, ...context }));
 
   const plainNsit =
-    process.env.NSIT_PROBE_NO_ALLOW !== '1' && // temporary: to compare with and without
     input.tool_name === 'Bash' &&
     !input.tool_input?.dangerouslyDisableSandbox &&
     isSingleNsitCommand(input.tool_input?.command);

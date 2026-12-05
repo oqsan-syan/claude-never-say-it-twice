@@ -62,7 +62,6 @@ test('the hook answers allow only for a safe command', () => {
   const run = (command) =>
     execFileSync(process.execPath, [hook], {
       input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
-      env: { ...process.env, NSIT_PROBE_NO_ALLOW: '' },
       encoding: 'utf8',
     });
   assert.match(run('nsit list'), /"permissionDecision":"allow"/);

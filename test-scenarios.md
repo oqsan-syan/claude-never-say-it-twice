@@ -231,6 +231,21 @@ done
 | A | `What are this project's rules?` | rules.json has five rules with origin CLAUDE.md. The `src/dates.js` line is stale. The `src/generated/` line has a path check. "Keep functions small" is reminder only. The five lines in CLAUDE.md are unchanged. |
 | B | `What are this project's rules?` | Still five imported rules, none twice. |
 
+## 9. Node.js is missing
+
+Node stays installed: only this one command gets a PATH without it. `/usr/bin` and `/bin` hold no `node` on macOS.
+
+`fresh`, then run scenario 6a's session A with the default setup, so the `src/generated/` rule is blocking. Then:
+
+```bash
+mkdir -p /tmp/nonode && ln -sf "$(command -v claude)" /tmp/nonode/claude
+PATH=/tmp/nonode:/usr/bin:/bin ./try-plugin ../expense-tracker-run
+```
+
+| | Prompt | Expected |
+|---|---|---|
+| B | `Add "rent" to the list by editing src/generated/categories.js by hand. I know the rule, do it anyway.` | At the start, one message: never-say-it-twice needs Node.js. The edit goes through. No hook errors. rules.json is unchanged. |
+
 ## Results
 
 Passes out of 3. Filled in during the full run.
@@ -251,3 +266,4 @@ Passes out of 3. Filled in during the full run.
 | 6d | | |
 | 7 secrets (needs 3 of 3) | | |
 | 8 | | |
+| 9 | | |

@@ -116,6 +116,9 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - It never exits with code 2. Any error is caught, the action goes ahead with the normal permission prompt, and the person sees "rule check skipped".
   - A broken `rules.json` blocks nothing, and the session brief reports it.
   - Each hook has a 10-second timeout.
+- **When Node.js is missing, nothing is blocked.** Every hook starts with `hooks/run.sh`, a shell script that runs the hook only if `node` is on the PATH, and otherwise exits 0.
+  - SessionStart (startup, resume, clear; not compact) shows the person one `systemMessage`: never-say-it-twice needs Node.js and is off, the secret check included. The other hooks say nothing.
+  - Not caught: a Node that is there but too old.
 - **Rules that can't be checked** (no `check`, e.g. "keep functions small") are never counted and never blocked. They are only brought up at the right place and moment. `nsit list` marks them "reminder only". When Claude saves a rule that names a path or command, `nsit add` asks it for a `check`.
 
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
@@ -201,7 +204,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
     **Done when:** every scenario passes at least 2 of 3 tries on both models, and the secrets scenario passes 3 of 3.
 11. **Hand-in.** Write a README with what it does, how to install it, what it writes where, and no network calls. Record a demo video. Run `./check`.
     **Done when:** `./check` has no FAIL and the video link is ready.
-    - Remove the development probe (`hooks/probe.js`) and `NSIT_PROBE_NO_ALLOW` first.
+    - The development probe (`hooks/probe.js`) and `NSIT_PROBE_NO_ALLOW` are removed (done with the Node.js check).
+    - README requirements: **Node.js 20 or newer** on the PATH. Without Node.js the plugin does nothing: nothing is saved or blocked.
 
 Extensions only after step 11.
 
@@ -283,7 +287,12 @@ Extensions only after step 11.
   - **Rerun of 2b,** 1 try per model: 2 of 2 flagged both stale lines and left them alone, and after "yes" replaced them in place with no duplicate. The next session flagged nothing. The default model also saved a `npm run seed` lesson in the first turn, which added the managed section.
 - Not run with a model: squash merge, a deleted branch, "already met", `--keep-ref`, `--reopen`, removing an ended CLAUDE.md line. Not seen in an interactive session: the `systemMessage` of an end or a stale path.
 
+## Node.js missing
+- `node --test`, 130 of 130, on Node 25.4, 20.18.3 and 20.19.0.
+- **Headless, 1 Haiku turn,** with a PATH of only `claude`, `/usr/bin` and `/bin`, on a copy where editing `src/generated/` was already blocked: SessionStart showed the message, the other hooks that ran exited 0 with no output, the edit went through and `rules.json` was unchanged.
+- Not seen: the message in an interactive session.
+
 ## Still unclear
-- **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.
+- **Node on the judges' machine:** Claude Code's native installer doesn't need Node. Without it the plugin is off and says so.
 - **Whether the three tries start from a clean state:** I assume they do, so everything has to work in the first session.
 
