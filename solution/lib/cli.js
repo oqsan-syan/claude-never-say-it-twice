@@ -23,12 +23,14 @@ Options (repeat the ones marked +):
   --instead '<command>' + what to run instead (never blocked)
   --reminder-only         (update) drop the check: never counted or blocked again
   --reset-count           (update) back to 0 breaks: the next one is a warning again
+  --everywhere            (update) drop the paths and keywords: it applies everywhere
   --until branch-merged:<branch> | file-exists:<path> | file-gone:<path> | date:YYYY-MM-DD
   --ref '<path>' +        a path the rule names
   --new                   save even though a similar rule exists
 
 A rule with a check: the first break goes through and is counted, later ones are blocked.
-Ending or loosening such a rule asks the person first.
+With --path, its --deny-command is blocked only for commands run in those paths or naming them.
+Ending, loosening or narrowing such a rule asks the person first.
 
 Put values in single quotes. Never include a password, key or token.`;
 
@@ -47,7 +49,7 @@ const FLAGS = {
   '--ref': 'refs',
 };
 const REPEATED = ['paths', 'keywords', 'denyPaths', 'instead', 'refs'];
-const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount' };
+const SWITCHES = { '--new': 'asNew', '--all': 'all', '--reminder-only': 'reminderOnly', '--reset-count': 'resetCount', '--everywhere': 'everywhere' };
 
 class Refused extends Error {}
 
@@ -144,7 +146,7 @@ function describe(rule) {
   if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}`);
   if (rule.check) {
     const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet: the first break is allowed with a warning';
-    lines.push(`    check: ${checkSummary(rule.check)} (${state})`);
+    lines.push(`    check: ${checkSummary(rule.check, rule.where.paths)} (${state})`);
   } else {
     lines.push('    reminder only');
   }
@@ -173,6 +175,7 @@ function section(store, say) {
 
 function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
+  if (options.everywhere) throw new Refused('--everywhere is for a rule that exists: nsit update <id> --everywhere.');
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
@@ -220,6 +223,10 @@ function update(store, options, rest, say) {
     fields.check = null;
   }
   if (options.resetCount) fields.breaks = 0;
+  if (options.everywhere) {
+    if (fields.where) throw new Refused('--everywhere drops the scope: give no --path or --keyword with it.');
+    fields.where = { paths: [], keywords: [] };
+  }
   if (fields.text !== undefined && !saysSomething(store.clean(fields.text))) {
     throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
   }
@@ -248,6 +255,38 @@ function list(store, options, rest, say) {
 
 const COMMANDS = { add, update, end, list };
 
+// Would `after` stop the checked rule `before` from blocking something it blocks now?
+function weakened(before, after) {
+  const lost = (old, now) => old.some((item) => !now.includes(item));
+  if (!after || after.status === 'ended' || !after.check) return true;
+  if (after.status !== before.status && after.status !== 'active') return true;
+  if (after.breaks < before.breaks || after.origin !== before.origin) return true;
+  if (after.until && JSON.stringify(after.until) !== JSON.stringify(before.until)) return true;
+  if (lost(before.check.paths, after.check.paths) || lost(after.check.instead, before.check.instead)) return true;
+  if (!before.check.command) return false;
+  if (after.check.command !== before.check.command) return true;
+  // A path scope narrows a command check: adding one, or dropping one of its paths.
+  const [old, now] = [before.where.paths, after.where.paths];
+  return now.length > 0 && (!old.length || lost(old, now));
+}
+
+// Runs one nsit command without writing anything, and returns the first rule with a check that it
+// would end, loosen or narrow, or null.
+function wouldLoosen(args, cwd) {
+  const [name, ...others] = args;
+  if (!['add', 'update', 'end'].includes(name)) return null;
+  try {
+    const { options, rest } = parse(others);
+    const store = openStore(cwd, { dryRun: true });
+    const checked = structuredClone(store.rules.filter((rule) => rule.check && rule.status !== 'ended'));
+    COMMANDS[name](store, options, rest, () => {});
+    return checked.find((rule) => weakened(rule, store.find(rule.id))) || null;
+  } catch (error) {
+    if (error instanceof Refused) return null; // nsit would change nothing either
+    throw error;
+  }
+}
+
 // Returns the exit code. `say` and `complain` take one string each.
 function run(args, cwd, say, complain) {
   const [name, ...others] = args;
@@ -268,4 +307,4 @@ function run(args, cwd, say, complain) {
   }
 }
 
-module.exports = { run };
+module.exports = { run, wouldLoosen };

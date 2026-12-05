@@ -1,10 +1,13 @@
 // What the hooks decide about one tool call. Before it runs (PreToolUse): deny, ask the person,
-// allow, or nothing. After it ran (PostToolUse and PostToolUseFailure): count the rules it broke.
+// allow, or nothing, and add the rules limited to the files it touches. After it ran (PostToolUse
+// and PostToolUseFailure): count the rules it broke.
 const fs = require('node:fs');
 const path = require('node:path');
 const { STORE, findRoot, openStore } = require('./store.js');
 const { createGate } = require('./secrets.js');
-const { WRITE_TOOLS, actionOf, breaksIn, touches, checkSummary } = require('./checks.js');
+const { WRITE_TOOLS, actionOf, judge, touches, checkSummary } = require('./checks.js');
+const { scopeNote } = require('./scope.js');
+const { wouldLoosen } = require('./cli.js');
 const { checkedLinesRemoved } = require('./claude-md.js');
 const { real } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
@@ -19,7 +22,7 @@ function source(rule) {
 
 function ruleRef(rule) {
   const why = rule.why ? ` Why: ${oneLine(rule.why).replace(/\.$/, '')}.` : '';
-  const check = rule.check ? ` ${checkSummary(rule.check)}` : '';
+  const check = rule.check ? ` ${checkSummary(rule.check, rule.where.paths)}` : '';
   return `rule ${rule.id}, in the person's words: "${oneLine(rule.text)}" (${source(rule)}).${why}${check}`;
 }
 
@@ -82,15 +85,32 @@ function secretWrite(input, root, clean) {
 
 // --- changes that loosen a rule: only the person may approve them ---
 
-function nsitLoosening(store, entries) {
+// The words of an nsit call, however it was started, or null.
+function nsitWords(entry) {
+  if (entry.name === 'nsit') return entry.words.slice(1);
+  if (entry.name === 'node' && /(^|\/)bin\/nsit$/.test(entry.words[1] || '')) return entry.words.slice(2);
+  return null;
+}
+
+// The rule with a check that an nsit call in this command would end, loosen or narrow, or null.
+// `unclear` is true when the shell fills in part of the call, so its effect can't be known.
+function nsitLoosening(store, entries, command) {
+  const checked = store.rules.filter((rule) => rule.check && rule.status !== 'ended');
+  if (!checked.length) return null;
+  const literal = isSingleNsitCommand(command);
   for (const entry of entries) {
-    if (entry.name !== 'nsit') continue;
-    const words = entry.text.split(' ');
-    const sub = words[1];
-    const rule = store.find(words.slice(2).find((word) => /^r\d+$/.test(word)));
-    if (!rule || !rule.check) continue;
-    const loosens = sub === 'end' || (sub === 'update' && words.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until)(=|$)/.test(word)));
-    if (loosens) return rule;
+    const words = nsitWords(entry);
+    if (!words) continue;
+    const [sub, ...rest] = words;
+    const named = store.find(rest.find((word) => /^r\d+$/.test(word)));
+    const flagged = rest.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until)(=|$)/.test(word));
+    if (named?.check && (sub === 'end' || (sub === 'update' && flagged))) return { rule: named };
+    const unknownId = (sub === 'end' || sub === 'update') && !rest.some((word) => /^r\d+$/.test(word));
+    if (unknownId || (!literal && words.some((word) => /[$`]/.test(word)) && /\$[A-Za-z_({]|`/.test(command.replace(/'[^']*'/g, '')))) {
+      return { rule: checked[0], unclear: true };
+    }
+    const rule = wouldLoosen(words, entry.cwd);
+    if (rule) return { rule };
   }
   return null;
 }
@@ -121,8 +141,11 @@ function needsPerson(store, input, action) {
   if (storeTouched) {
     return `This changes ${STORE} directly. That file holds the project's rules, and changing it by hand can undo a rule or a block, so the person must approve it. To change a rule, use nsit instead.${PERSON}`;
   }
-  const rule = store && nsitLoosening(store, action.bash);
-  if (rule) return `This ends or loosens ${ruleRef(rule)} Only the person can approve that.${PERSON}`;
+  const loosening = store && nsitLoosening(store, action.bash, String(input.tool_input?.command || ''));
+  if (loosening?.unclear) {
+    return `This nsit command is filled in by the shell, so it may end or loosen a rule, such as ${ruleRef(loosening.rule)} Only the person can approve that. Written with the values in single quotes, it is checked properly.${PERSON}`;
+  }
+  if (loosening) return `This ends, loosens or narrows ${ruleRef(loosening.rule)} Only the person can approve that.${PERSON}`;
 
   const checked = store?.rules.filter((r) => r.origin === 'claude-md' && r.status === 'active' && r.check) || [];
   if (!checked.length) return null;
@@ -162,12 +185,20 @@ function before(input) {
     // A broken rules.json blocks nothing; the session brief tells the person.
   }
   const action = actionOf({ ...input, cwd }, root);
-  const broken = store ? breaksIn(store.rules, action) : [];
+  const { broken, unsure } = store ? judge(store.rules, action, root) : { broken: [], unsure: [] };
   const blocked = broken.filter((rule) => rule.breaks >= 1);
   if (blocked.length) return pre({ permissionDecision: 'deny', permissionDecisionReason: denyReason(blocked) });
 
-  const ask = needsPerson(store, input, action);
-  if (ask) return pre({ permissionDecision: 'ask', permissionDecisionReason: `never-say-it-twice: ${ask}` });
+  // The rules limited to the files this call touches. They never decide anything by themselves.
+  const note = store ? scopeNote(store.rules, { ...input, cwd }, action, root) : '';
+  const context = note ? { additionalContext: note } : {};
+
+  let ask = needsPerson(store, input, action);
+  const maybe = unsure.filter((rule) => rule.breaks >= 1);
+  if (!ask && maybe.length) {
+    ask = `The folder this command runs in can't be told from the command, and it is blocked there by ${maybe.map(ruleRef).join(' and ')} Approve it only if it runs somewhere else. With the folder written out in the command, it is checked properly.${PERSON}`;
+  }
+  if (ask) return pre({ permissionDecision: 'ask', permissionDecisionReason: `never-say-it-twice: ${ask}`, ...context });
 
   const plainNsit =
     process.env.NSIT_PROBE_NO_ALLOW !== '1' && // temporary: to compare with and without
@@ -175,9 +206,9 @@ function before(input) {
     !input.tool_input?.dangerouslyDisableSandbox &&
     isSingleNsitCommand(input.tool_input?.command);
   if (plainNsit) {
-    return pre({ permissionDecision: 'allow', permissionDecisionReason: 'A single nsit command from the never-say-it-twice plugin.' });
+    return pre({ permissionDecision: 'allow', permissionDecisionReason: 'A single nsit command from the never-say-it-twice plugin.', ...context });
   }
-  return null;
+  return note ? pre(context) : null;
 }
 
 // --- PostToolUse and PostToolUseFailure: the action ran, so its breaks count ---
@@ -188,7 +219,7 @@ function after(input) {
   const action = actionOf({ ...input, cwd }, root);
   if (!action.files.length && !action.bash.length) return null;
   const store = openStore(root);
-  const broken = breaksIn(store.rules, action);
+  const { broken } = judge(store.rules, action, root);
   if (!broken.length) return null;
   for (const rule of broken) rule.breaks += 1;
   store.save();

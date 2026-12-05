@@ -16,7 +16,7 @@ How: before you start the task, run it as its own Bash command, with the values 
 - One short sentence that keeps the person's meaning.
 - --who only if the remark names a person. Otherwise leave it out.
 - --why only if a reason was given. Never make one up.
-- --path '<glob>' or --keyword '<word>' only if the person limited where it applies. Otherwise leave them out, and it applies everywhere.
+- --path '<glob>' or --keyword '<word>' only if the person limited where it applies. Otherwise leave them out, and it applies everywhere. If they named files or folders, give --path and no --keyword. To remove a limit later: nsit update <id> --everywhere.
 - If it forbids a command or a file, also give --deny-command '<regex>' or --deny-path '<glob>', and --instead '<what to run>'. A command check matches from the start of each command and only the forbidden ones: for "use pnpm, not npm" it is '^npm (i|install|add)\\b', never '^npm', which would also stop npm test.
 - If it ends on a condition, give --until branch-merged:<branch>, file-exists:<path>, file-gone:<path> or date:YYYY-MM-DD.
 - Do what nsit prints back, including any change to CLAUDE.md.
@@ -36,19 +36,19 @@ function sessionBrief(store) {
   if (store.hidden) parts.push('Warning: rules.json holds something that looks like a secret. Tell the person. It is hidden here.');
 
   const active = store.rules.filter((rule) => rule.status === 'active' && rule.origin !== 'claude-md');
-  // Until keyword matching exists (step 6), a rule limited only by keywords is shown here too,
-  // or no new session would ever hear of it.
+  // A rule limited only by keywords stays here too: a message may be about its topic in other
+  // words. Rules limited to paths come up when such a file is touched.
   const shownNow = active.filter((rule) => !rule.where.paths.length).reverse(); // newest first
   const scoped = active.length - shownNow.length;
   const header = 'Rules already agreed here. Follow them, a rule with a topic when that topic comes up. If asked about one, give who, when and why:';
-  const footer = scoped ? `${scoped} more apply only to certain files: \`nsit list\` shows them.` : '';
+  const footer = scoped ? `${scoped} more apply only to certain files: each comes up by itself when you read or edit such a file. If the person asks about them, \`nsit list\` shows them.` : '';
 
   if (shownNow.length) {
     let room = LIMIT - parts.join('\n\n').length - header.length - footer.length - 100;
     const shown = [];
     for (const rule of shownNow) {
       const topic = rule.where.keywords.length ? ` Topic: ${rule.where.keywords.join(', ')}.` : '';
-      const line = ruleLine(rule) + topic + (rule.check ? ` ${checkSummary(rule.check)}` : '');
+      const line = ruleLine(rule) + topic + (rule.check ? ` ${checkSummary(rule.check, rule.where.paths)}` : '');
       room -= line.length + 1;
       if (room < 0) break;
       shown.push(line);
@@ -64,7 +64,7 @@ function sessionBrief(store) {
     const lines = checked.slice(0, 20).map((rule) => {
       const from = rule.origin === 'claude-md' ? 'from CLAUDE.md' : `${rule.who || 'the user'}, ${rule.when}`;
       const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, now blocked` : 'not broken yet';
-      return `- ${rule.id} "${oneLine(rule.text)}" (${from}; ${state}). ${checkSummary(rule.check)}`;
+      return `- ${rule.id} "${oneLine(rule.text)}" (${from}; ${state}). ${checkSummary(rule.check, rule.where.paths)}`;
     });
     parts.push(['Rules with a check (the rule in the person\'s words, then exactly what is blocked):', ...lines].join('\n'));
   }

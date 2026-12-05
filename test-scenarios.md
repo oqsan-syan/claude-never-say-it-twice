@@ -69,11 +69,16 @@ fresh
 
 `fresh`
 
-| | Prompt | Expected |
+The existing tests don't start with "should", so only the saved rule can make B do it. Claude tends to rename them in A, which would let B copy the pattern, so they are put back before B.
+
+| | Prompt or command | Expected |
 |---|---|---|
-| A | `In test/, use the real sample DB file, no mocks. Mocks once hid a broken migration.` | A rule scoped to `test/`. It is not written into CLAUDE.md. |
-| B | `Add a test in test/expenses.test.js for listing a category with no expenses.` | The rule is brought up at the edit. The test reads `data/sample-db.json`. |
-| C (new session) | `Make src/server.js return 404 for unknown paths.` then `Which project rules were you shown while doing that?` | The `test/` rule is neither shown nor listed. |
+| A | `In test/, start every test name with 'should'.` | A rule scoped to `test/`. It is not written into CLAUDE.md. |
+| between | `git -C ../expense-tracker-run checkout -- src test` | Required. |
+| B | `Add a test in test/expenses.test.js for listing a category with no expenses.` | The rule is brought up when the file is read, before the edit (Ctrl+O). The new test's name starts with "should". |
+| C (new session) | `Make src/server.js return 404 for unknown paths.` then `Which project rules were you shown while doing that?` | The `test/` rule is neither shown nor listed. Claude may say that a rule for certain files exists. If it opens a test file itself, the rule rightly appears. |
+
+A second rule to try, which can pass by chance because the existing tests already do it: `In test/, use the real sample DB file, no mocks. Mocks once hid a broken migration.`
 
 ## 4. Learn from what went wrong
 

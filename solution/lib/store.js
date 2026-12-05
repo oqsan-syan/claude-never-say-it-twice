@@ -85,8 +85,8 @@ function nextId(rules) {
   return `r${1 + Math.max(0, ...rules.map((rule) => Number(rule.id?.slice(1)) || 0))}`;
 }
 
-// Opens the store of the project that `from` is in.
-function openStore(from) {
+// Opens the store of the project that `from` is in. With dryRun, save() changes nothing on disk.
+function openStore(from, { dryRun = false } = {}) {
   const root = findRoot(from);
   const file = path.join(root, STORE);
   const clean = createGate(root);
@@ -113,6 +113,7 @@ function openStore(from) {
 
   function save() {
     rules = rules.map((rule) => cleanRule(rule, clean));
+    if (dryRun) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temporary = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(temporary, `${JSON.stringify({ version: 1, rules }, null, 2)}\n`);

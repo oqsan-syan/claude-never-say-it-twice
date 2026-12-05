@@ -1,11 +1,16 @@
 // Splits a Bash command into its simple commands, the way the shell would, closely enough to
 // check them against rules. It never runs anything. Commands inside $( ), backticks, ( ),
-// `bash -c '...'` and `eval` become commands of their own.
+// `bash -c '...'` and `eval` become commands of their own, in the order they run. Those that run
+// in a shell of their own sit between { enter: true } and { leave: true }, so a `cd` there is
+// not carried to the commands after it.
 
 const MAX_DEPTH = 4;
 
-// Reads one command line into tokens: words, operators and command separators.
-function tokens(text, depth, nested) {
+// A list of commands that runs in a shell of its own.
+const subshell = (list) => [{ enter: true, words: [], redirects: [] }, ...list, { leave: true, words: [], redirects: [] }];
+
+// Reads one command line into tokens: words, operators, command separators and subshells.
+function tokens(text, depth) {
   const out = [];
   let word = null; // the word being read, or null between words
   let quoted = false; // whether any part of the word was quoted
@@ -45,7 +50,7 @@ function tokens(text, depth, nested) {
     return text.length;
   };
   const inner = (body) => {
-    if (depth < MAX_DEPTH) nested.push(...commands(body, depth + 1));
+    if (depth < MAX_DEPTH) out.push({ type: 'sub', commands: subshell(commands(body, depth + 1)) });
   };
 
   while (i < text.length) {
@@ -168,7 +173,6 @@ function bare(words) {
 // Each simple command: { words, redirects: [{ op, target }] }.
 function commands(text, depth = 0) {
   if (typeof text !== 'string') return [];
-  const nested = [];
   const list = [];
   let current = { words: [], redirects: [] };
   let pendingOp = null;
@@ -176,8 +180,9 @@ function commands(text, depth = 0) {
     if (current.words.length || current.redirects.length) list.push(current);
     current = { words: [], redirects: [] };
   };
-  for (const token of tokens(text, depth, nested)) {
-    if (token.type === 'sep') {
+  for (const token of tokens(text, depth)) {
+    if (token.type === 'sub') list.push(...token.commands); // before the command that uses it
+    else if (token.type === 'sep') {
       pendingOp = null;
       push();
     } else if (token.type === 'op') pendingOp = token.value;
@@ -192,13 +197,17 @@ function commands(text, depth = 0) {
 
   const result = [];
   for (const command of list) {
+    if (command.enter || command.leave) {
+      result.push(command);
+      continue;
+    }
     command.words = bare(command.words);
     result.push(command);
     const [name, ...args] = command.words;
     if (depth >= MAX_DEPTH) continue;
     if (SHELLS.has(name)) {
       const flag = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/.test(arg));
-      if (flag !== -1 && args[flag + 1] !== undefined) result.push(...commands(args[flag + 1], depth + 1));
+      if (flag !== -1 && args[flag + 1] !== undefined) result.push(...subshell(commands(args[flag + 1], depth + 1)));
     } else if (name === 'eval') result.push(...commands(args.join(' '), depth + 1));
     else if (name === 'xargs') {
       // The command xargs runs, after its own options (a guess when an option takes a value).
@@ -206,7 +215,7 @@ function commands(text, depth = 0) {
       if (start !== -1) result.push({ words: bare(args.slice(start)), redirects: [] });
     }
   }
-  return [...result, ...nested];
+  return result;
 }
 
 // A command as one line of plain words, for matching a rule's command pattern.

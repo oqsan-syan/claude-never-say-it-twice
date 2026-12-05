@@ -1,5 +1,6 @@
 // Break detection: does a tool call do what a rule forbids? Pure: nothing here writes anything.
 // A rule's check is { paths: [globs that must not be written], command: '<regex>', instead: [...] }.
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { commands, commandText } = require('./shell.js');
@@ -89,15 +90,52 @@ function candidates(words, cwd, root, bareWords = true) {
   return [...found];
 }
 
-// The simple commands of a Bash command, each with what it may write.
+// A folder as written in a command, or null when it can't be known without running it.
+function folderOf(target, from) {
+  if (target === undefined || target === '-' || /[$`*?[]/.test(target) || /^~[^/]/.test(target)) return null;
+  const expanded = target.replace(/^~(?=\/|$)/, os.homedir());
+  if (path.isAbsolute(expanded)) return expanded;
+  return from === null ? null : path.resolve(from, expanded);
+}
+
+// Flags that make a command act in another folder.
+const FOLDER_FLAGS = /^(-C|--prefix|--dir|--cwd|--directory)(?:=(.*))?$/;
+const WORKSPACE_FLAGS = /^(-w|--workspace|--filter)(?:=(.*))?$/;
+const PACKAGE_TOOLS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const DASH_C_TOOLS = new Set(['git', 'make', 'tar', 'npm', 'pnpm']); // elsewhere -C means other things
+
+// Where one command runs: a folder, or null if that can't be told.
+function runsIn(base, args, from) {
+  for (let i = 0; i < args.length; i++) {
+    const folder = FOLDER_FLAGS.exec(args[i]);
+    if (folder && (folder[1] !== '-C' || DASH_C_TOOLS.has(base))) return folderOf(folder[2] ?? args[i + 1], from);
+    const workspace = PACKAGE_TOOLS.has(base) && WORKSPACE_FLAGS.exec(args[i]);
+    if (workspace) {
+      // A workspace is named by its folder or by its package name. Only a folder can be placed.
+      const named = folderOf(workspace[2] ?? args[i + 1], from);
+      return named && fs.existsSync(named) ? named : null;
+    }
+  }
+  return from;
+}
+
+// The simple commands of a Bash command, each with what it may write and where it runs.
 function analyseBash(command, cwd, root) {
-  let here = cwd;
+  let here = cwd; // used to read the paths in a command
+  let known = cwd; // the same, or null once a `cd` can't be followed
+  const outer = [];
   const result = [];
   for (const simple of commands(command)) {
+    if (simple.enter) outer.push([here, known]);
+    if (simple.leave) [here, known] = outer.pop() || [here, known];
+    if (simple.enter || simple.leave) continue;
     const [name, ...args] = simple.words;
     const base = path.basename(name || '');
     const entry = {
       text: commandText(simple),
+      words: simple.words,
+      cwd: known ?? cwd,
+      folder: runsIn(base, args, known),
       name: base,
       readOnly: simple.words.length ? isReadOnly(simple.words) : true,
       destructive: DESTRUCTIVE.has(base),
@@ -108,7 +146,14 @@ function analyseBash(command, cwd, root) {
       entry.destructive = /\b(checkout|restore|clean|reset|rm|mv|stash|switch)\b/.test(args.join(' '));
     }
     result.push(entry);
-    if (base === 'cd') here = path.resolve(here, (args[0] || os.homedir()).replace(/^~(?=\/|$)/, os.homedir()));
+    if (base === 'cd' || base === 'pushd' || base === 'popd') {
+      const target = args.find((arg) => arg === '-' || !arg.startsWith('-'));
+      if (base === 'popd') known = null;
+      else {
+        known = folderOf(target === undefined && base === 'cd' ? os.homedir() : target, known);
+        here = known ?? path.resolve(here, target || '.');
+      }
+    }
   }
   return result;
 }
@@ -140,22 +185,42 @@ function actionOf(input, root) {
 
 const squash = (text) => text.trim().replace(/\s+/g, ' ');
 
-// The active rules this action breaks.
-function breaksIn(rules, action) {
+// Is the folder inside what the pattern names?
+const folderMatches = (rel, pattern) => (rel === '.' ? matches('_', pattern) : matches(rel, pattern) || matches(`${rel}/_`, pattern));
+
+// Is this command inside a rule's path scope: 'in', 'out' or 'unknown'? It is inside if it names
+// a path there or runs there. It is unknown if it names none and its folder can't be told.
+function scopeOf(entry, patterns, root) {
+  const named = [...entry.args, ...entry.writes];
+  if (named.some((rel) => patterns.some((glob) => matches(rel, glob)))) return 'in';
+  if (entry.folder === null) return 'unknown';
+  const rel = relative(root, entry.folder);
+  return rel && patterns.some((glob) => folderMatches(rel, glob)) ? 'in' : 'out';
+}
+
+// The active rules this action breaks (`broken`), and those it may break (`unsure`): a command
+// rule limited to a path, run in a folder that can't be told. A rule with no path scope, keywords
+// or not, applies everywhere.
+function judge(rules, action, root) {
   const broken = [];
+  const unsure = [];
   for (const rule of rules) {
     if (rule.status !== 'active' || !rule.check) continue;
     const { paths, command, instead } = rule.check;
     const regex = command ? commandRegex(command) : null;
+    const scope = rule.where.paths;
     const allowed = (entry) => entry.name === 'nsit' || instead.some((cmd) => squash(entry.text).startsWith(squash(cmd)));
+    const candidates = action.bash.filter((entry) => !allowed(entry));
+    const forbidden = regex ? candidates.filter((entry) => runs(regex, entry.text)) : [];
+    const where = forbidden.map((entry) => (scope.length ? scopeOf(entry, scope, root) : 'in'));
     const hit =
       action.files.some((rel) => paths.some((glob) => matches(rel, glob))) ||
-      action.bash.some(
-        (entry) => !allowed(entry) && ((regex && runs(regex, entry.text)) || paths.some((glob) => touches(entry, glob))),
-      );
+      candidates.some((entry) => paths.some((glob) => touches(entry, glob))) ||
+      where.includes('in');
     if (hit) broken.push(rule);
+    else if (where.includes('unknown')) unsure.push(rule);
   }
-  return broken;
+  return { broken, unsure };
 }
 
 // --- a check in plain words ---
@@ -181,17 +246,18 @@ const either = (items) => (items.length < 2 ? items.join('') : `${items.slice(0,
 // What a check forbids and what the right way is, in plain words. The rule's own text is kept
 // as the person wrote it; this goes next to it, so a line like "Never edit X, run Y" is not
 // read as forbidding Y.
-function checkSummary(check) {
+function checkSummary(check, scope = []) {
   if (!check) return '';
   const forbidden = [];
   if (check.paths.length) forbidden.push(`writing to ${either(check.paths.map(tick))}`);
   if (check.command) {
     const listed = commandsOf(check.command);
-    forbidden.push(listed ? `running a command that starts with ${either(listed.map(tick))}` : `running a command that matches /${check.command}/`);
+    const what = listed ? `running a command that starts with ${either(listed.map(tick))}` : `running a command that matches /${check.command}/`;
+    forbidden.push(scope.length ? `${what}, in ${either(scope.map(tick))} or on a path there` : what);
   }
   let text = `Forbidden: ${forbidden.join(', and ')}. This rule blocks nothing else.`;
   if (check.instead.length) text += ` The right way, never blocked: ${either(check.instead.map(tick))}.`;
   return text;
 }
 
-module.exports = { checkSummary, commandsOf, EVERYDAY, commandProblem, pathProblem, commandRegex, analyseBash, touches, actionOf, breaksIn, WRITE_TOOLS };
+module.exports = { checkSummary, commandsOf, EVERYDAY, commandProblem, pathProblem, commandRegex, analyseBash, touches, actionOf, judge, WRITE_TOOLS };
