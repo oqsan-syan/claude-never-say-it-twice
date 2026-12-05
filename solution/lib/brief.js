@@ -6,6 +6,9 @@ const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
 
 const LIMIT = 9500; // hook context is capped at 10,000 characters
 
+// Said when a session starts and again by nsit after saving, so a new rule is not taken as a task.
+const KEEP_CODE = 'Saving a rule is not a request to change existing code: follow it in what you write from now on, and change what is already there only if the person asks.';
+
 const INSTRUCTIONS = `never-say-it-twice keeps what was agreed in this project, so the person never has to say it twice. Project rules are saved with the \`nsit\` command (already on your PATH) and only that way: do not put them in your own memory folder.
 
 SAVE when the person says something that should still hold in a new session, even as an aside inside another request: a decision, a ban, a habit or convention, a change ("we switched to X"), or "remember ...".
@@ -20,6 +23,7 @@ How: before you start the task, run it as its own Bash command, with the values 
 - If it forbids a command or a file, also give --deny-command '<regex>' or --deny-path '<glob>', and --instead '<what to run>'. A command check matches from the start of each command and only the forbidden ones: for "use pnpm, not npm" it is '^npm (i|install|add)\\b', never '^npm', which would also stop npm test.
 - If it ends on a condition, give --until branch-merged:<branch>, file-exists:<path>, file-gone:<path> or date:YYYY-MM-DD.
 - Do what nsit prints back, including any change to CLAUDE.md.
+- ${KEEP_CODE}
 - Then tell the person in one line what you saved.
 
 SECRETS: the value of a password, key or token is never stored anywhere: not in CLAUDE.md, not in .claude/never-say-it-twice/rules.json, not in your memory folder, not in any other file. But a remark that holds one is still saved: keep everything else it says and write [secret] where the value was, in the nsit command too. A secret in a message is never a reason to save nothing. For example, "the deploy token is <value> and expires monthly" is saved as:
@@ -74,4 +78,4 @@ function sessionBrief(store) {
   return parts.join('\n\n').slice(0, LIMIT);
 }
 
-module.exports = { INSTRUCTIONS, REMINDER, sessionBrief };
+module.exports = { INSTRUCTIONS, KEEP_CODE, REMINDER, sessionBrief };

@@ -231,6 +231,13 @@ Extensions only after step 11.
   - Saying no (edit not auto-accepted), 1 try each: CLAUDE.md unchanged, the rule saved as pending.
   - No run reached `--same-as-line` or the guard: only the unit tests cover them. The 5a session B prompt was not run with a model.
 
+## Saving a rule is not a task
+- The session brief, and `nsit` after `add` or `update`, say: "Saving a rule is not a request to change existing code: follow it in what you write from now on, and change what is already there only if the person asks."
+- **Headless, the 'should' rule,** edits auto-accepted, default model and Haiku.
+  - Session A, 2 tries each: nothing in `src/` or `test/` changed, 4 of 4 (before: renamed in 4 of 4).
+  - Session B after each: only the new test added, named "should …", 4 of 4.
+  - Asked to rename too, 1 try each: all six renamed. In the default model's run its Edit calls dropped the space after the verb ("should listexpenses"), and its reply didn't notice.
+
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.
 - **Whether the three tries start from a clean state:** I assume they do, so everything has to work in the first session.

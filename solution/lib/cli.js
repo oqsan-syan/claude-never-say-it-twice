@@ -4,6 +4,7 @@ const { ORIGINS, UNTIL_TYPES, openStore, cleanRule, saysSomething, gitUser, toda
 const { isSameRule, isRelated, sameSentence } = require('./similar.js');
 const { itemAt, relatedItems, planReplacement, replacementEdit, sameAs } = require('./link.js');
 const { sectionChange } = require('./section.js');
+const { KEEP_CODE } = require('./brief.js');
 const { commandProblem, pathProblem, checkSummary } = require('./checks.js');
 
 const HELP = `nsit: the rules agreed in this project
@@ -166,6 +167,7 @@ function notes(store, rule, say) {
   if (!rule.check && /`|\/|\b(never|not|don't|no)\b/i.test(rule.text)) {
     say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
   }
+  say(KEEP_CODE); // before the CLAUDE.md part, so any text to copy stays last
   claudeMdNotes(store, rule, say);
 }
 

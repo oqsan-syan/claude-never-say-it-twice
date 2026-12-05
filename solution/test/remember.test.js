@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const { run } = require('../lib/cli.js');
 const { STORE } = require('../lib/store.js');
 const { START, END, currentSection } = require('../lib/section.js');
+const { KEEP_CODE } = require('../lib/brief.js');
 const { fake, env, project } = require('../fixtures.js');
 
 function nsit(root, ...args) {
@@ -122,4 +123,14 @@ test('every prompt gets one line of reminder, without the prompt in it', () => {
   const out = hook('user-prompt-submit.js', { prompt: 'a prompt with a marker word' });
   assert.equal(out.hookEventName, 'UserPromptSubmit');
   assert.ok(!out.additionalContext.includes('\n') && !out.additionalContext.includes('marker word'));
+});
+
+test('the brief and nsit after saving both say that a rule is not a request to change code', () => {
+  const root = project();
+  assert.ok(brief(root).includes(KEEP_CODE));
+  const added = nsit(root, 'add', "Start every test name with 'should'.", '--path', 'test/**');
+  assert.ok(added.includes(KEEP_CODE));
+  assert.ok(nsit(root, 'update', 'r1', '--why', 'they read better').includes(KEEP_CODE));
+  const everywhere = nsit(root, 'add', 'Money is stored in cents.');
+  assert.ok(everywhere.indexOf(KEEP_CODE) < everywhere.indexOf(START), 'the section to copy stays last');
 });
