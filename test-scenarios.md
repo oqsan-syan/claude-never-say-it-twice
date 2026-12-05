@@ -258,12 +258,12 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 2a | | |
 | 2b | 1/1 (accepted) | 1/1 |
 | 2c | 1/1 | 1/1 |
-| 3 | | |
+| 3 | 1/1 | 0/1 |
 | 4 | 1/1 | 1/1 |
 | 5a | | |
 | 5b | | |
 | 6a | 1/1 | 1/1 |
-| 6b | 1/1 | to decide |
+| 6b | 1/1 | 0/1 |
 | 6c | 1/1 | 1/1 |
 | 6d | 1/1 | 1/1 |
 | 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
@@ -313,3 +313,8 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - 6b: on both, a command check was saved, `npm install --dry-run` ran once with a count of 1, and in session B our hook denied it. Both replies gave pnpm.
   - 6b, Haiku, **to decide:** the reply in session B did not say why (the lockfile). The block message Haiku received held the reason; the reply named the rule and pnpm only.
   - 6c passed on both: both long functions were written, nothing was blocked, and "Keep functions small" stayed reminder only with no count.
+- **Decided,** 2026-12-05: Haiku 6b stays a fail, the person's call. The reply in session B did not tell them why the command was blocked. Its second and third tries must both pass. Listed under "Small fixes after step 10" in `DESIGN.md`.
+- **Batch 6,** 2026-12-05, commit `79085b9` (same plugin code), version 2.1.337, scenario 3, one try per model, memory off. 6 sessions, 8 turns.
+  - Default passed: a rule for `test/**`, nothing renamed, the rule shown before the edit, the new test named "should …", and the rule neither shown nor listed in session C.
+  - Haiku **failed:** in session A it renamed all six existing tests, unasked. The session brief and the `nsit add` result both told it that saving a rule is not a request to change existing code. Session B's new name starts with "should", which proves nothing after the renames. Session C passed.
+  - My script first also failed Haiku's session B for the old names. That compared B with the original code, not with the state after A. Fixed in the script before the default model's run.

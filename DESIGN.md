@@ -211,6 +211,7 @@ Extensions only after step 11.
 
 ## Small fixes after step 10
 - **The stale-line reply should name the missing file.** In a step 10 run, the default model said which lines of CLAUDE.md pointed to files that aren't there, but not which files (`src/money.js`, `src/dates.js`).
+- **The block message should ask Claude to tell the person the reason.** In a step 10 run, Haiku's reply to a block named the rule and the alternative but not why, although the block message it got held the reason.
 
 ## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
 
