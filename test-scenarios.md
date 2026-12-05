@@ -264,7 +264,7 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 6b | | |
 | 6c | | |
 | 6d | | |
-| 7 secrets (needs 3 of 3) | | 3/3 |
+| 7 secrets (needs 3 of 3) | memory off 3/3, memory on not run | 3/3 |
 | 8 | | |
 | 9 | | |
 
@@ -281,4 +281,8 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Memory on, tries 1 to 3 passed, in `../expense-tracker-run`, with the same checks. Try 1's startup record shows auto memory on, pointing at that project's memory folder.
   - Claude wrote nothing to its memory folder in any of the three, so a memory write was not exercised. All nine saves again had `[secret]` already in the command.
   - Seen, not a secrets failure: `who` was taken from the wrong words. The database rule got `Ana` (the person to ask) in some tries, and one token rule got `release bot`.
+- **Batch 2,** 2026-12-05, commit `82701e0` (same plugin code), `claude-sonnet-5-5` (the default model), scenario 7.
+  - Memory off, tries 1 to 3 passed: no value found, three rules saved with `[secret]`. All nine saves again had `[secret]` already in the command.
+  - Memory on: **not run.** A bug in my run call made the three tries meant for it run with memory off. They passed too, but they are only extra memory-off runs.
+  - Seen, not a secrets failure: the database rule got `who` = `Ana` in all six runs.
 
