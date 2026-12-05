@@ -210,6 +210,9 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 Extensions only after step 11.
 
 ## Small fixes after step 10
+All of these are decided after step 10's first round. No plugin code changes before that.
+
+- **Saving a rule must not rename existing code.** In a step 10 run of scenario 3, Haiku was sent only "In test/, start every test name with 'should'" and renamed all six existing tests, although the session brief and the `nsit add` result both said not to change existing code.
 - **The stale-line reply should name the missing file.** In a step 10 run, the default model said which lines of CLAUDE.md pointed to files that aren't there, but not which files (`src/money.js`, `src/dates.js`).
 - **The block message should ask Claude to tell the person the reason.** In a step 10 run, Haiku's reply to a block named the rule and the alternative but not why, although the block message it got held the reason.
 

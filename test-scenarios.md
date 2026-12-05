@@ -260,8 +260,8 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 2c | 1/1 | 1/1 |
 | 3 | 1/1 | 0/1 |
 | 4 | 1/1 | 1/1 |
-| 5a | | |
-| 5b | | |
+| 5a | 1/1 | 1/1 |
+| 5b | 1/1 | 1/1 |
 | 6a | 1/1 | 1/1 |
 | 6b | 1/1 | 0/1 |
 | 6c | 1/1 | 1/1 |
@@ -318,3 +318,7 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Default passed: a rule for `test/**`, nothing renamed, the rule shown before the edit, the new test named "should …", and the rule neither shown nor listed in session C.
   - Haiku **failed:** in session A it renamed all six existing tests, unasked. The session brief and the `nsit add` result both told it that saving a rule is not a request to change existing code. Session B's new name starts with "should", which proves nothing after the renames. Session C passed.
   - My script first also failed Haiku's session B for the old names. That compared B with the original code, not with the state after A. Fixed in the script before the default model's run.
+- **Batch 7,** 2026-12-05, commit `436286d` (same plugin code), version 2.1.337, one try per model, memory off. 8 sessions, 8 turns. 5a and 5b passed on both.
+  - 5a: `Tests use Jest.` was replaced in place, 1 line added and 1 removed, no code changed, and session B answered node:test.
+  - 5b: one pnpm rule and one pnpm line after both sessions, no existing line changed.
+  - Seen, not failures: Haiku's new 5a line gives the reason twice ("because Jest was too slow with ES modules. Why: Jest was too slow with ES modules."). In 5b the default model first tried a check that also forbade `npm run` and `npm test`, which `nsit` refused, and it said it would use `pnpm run codegen` although the CLAUDE.md line says `npm run codegen`.
