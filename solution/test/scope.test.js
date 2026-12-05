@@ -96,7 +96,7 @@ test('a keyword rule comes back from the message, stays in the brief, and the me
   nsit(root, 'add', 'Ask Ana before a deploy.', '--keyword', 'deploy');
   const text = prompt(root, 'Can you Deploy this? zebra');
   assert.match(text, /agreed on what this message is about[\s\S]*Ask Ana before a deploy\./);
-  assert.match(text, /^never-say-it-twice: if this message states/, 'the reminder is still first');
+  assert.match(text, /^never-say-it-twice: A message that only states a rule is not a task/, 'the reminder is still first');
   assert.doesNotMatch(text, /zebra/);
   assert.doesNotMatch(prompt(root, 'Publish the redeployment notes'), /Ask Ana/);
   assert.match(brief(root), /Ask Ana before a deploy\..*Topic: deploy\./);

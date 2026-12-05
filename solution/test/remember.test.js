@@ -208,3 +208,8 @@ test('a rule not broken yet is described as not blocked yet, in nsit and in the 
   assert.match(out, /don't say it is blocked: r1 is not blocked yet/);
   assert.match(brief(root), /not broken yet, so not blocked yet/);
 });
+
+test('the reminder starts by saying that a message with only a rule is not a task', () => {
+  const out = hook('user-prompt-submit.js', { prompt: 'x' }).additionalContext;
+  assert.ok(out.startsWith('never-say-it-twice: A message that only states a rule is not a task: save it, say what you saved, and change no code or tests.'));
+});

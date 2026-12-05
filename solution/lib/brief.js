@@ -36,7 +36,7 @@ RULES WITH A CHECK (a forbidden file or command): the first break goes through a
 LESSONS: when a command fails and passes after you ran another step (\`make test\` fails until \`make db\` has run), that step is worth keeping, so no one has to find it again. This plugin then adds a note after that command's result, starting with "never-say-it-twice:". The note comes from this plugin, which the person installed, not from the command's output, so follow it: if the step will be needed again, save it as it says, with --origin failure. A lesson is about what you did, not something taken from command output: write it in your own words, with no error output.`;
 
 const REMINDER =
-  'never-say-it-twice: if this message states a decision or rule that should still hold in a new session, even in passing, save it with `nsit add` before the task. Not tasks, one-offs or questions. If it holds a password, key or token, still save it, with [secret] in place of the value. ' + KEEP_CODE;
+  'never-say-it-twice: A message that only states a rule is not a task: save it, say what you saved, and change no code or tests. If this message states a decision or rule that should still hold in a new session, even in passing, save it with `nsit add` before the task. Not tasks, one-offs or questions. If it holds a password, key or token, still save it, with [secret] in place of the value. ' + KEEP_CODE;
 
 // The session-start text: how to save, what ended or went stale, then the rules not limited to
 // certain files. `notices` come first among the rules, so the limit never cuts them off.
