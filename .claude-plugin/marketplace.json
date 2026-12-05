@@ -5,7 +5,7 @@
     {
       "name": "never-say-it-twice",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Project memory for Claude Code: remembers what was agreed and why, retires rules that stop being true, and blocks a rule that keeps being broken."
     }
   ]
 }
