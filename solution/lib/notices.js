@@ -52,7 +52,8 @@ function staleNotice(stale) {
     lines.push(`- ${place(one)} names \`${one.ref}\`, which is not there.${hint}${check}`);
   }
   lines.push(
-    'In your first reply, whatever the task: tell the person which line or rule is stale and write the new sentence you propose. Change nothing for it yet: no `nsit` command and no edit of CLAUDE.md, until they say yes.',
+    'In your first reply, whatever the task: tell the person which line or rule is stale, name the missing file or folder, and write the new sentence you propose. Change nothing for it yet: no `nsit` command and no edit of CLAUDE.md, until they say yes.',
+    'Propose it once per session: if you already did earlier in this session, do not bring it up again unless the person answers or asks.',
     'After a yes: `nsit update <id> --text \'<new sentence>\'`, then make the edit it prints, and no other.',
     'After a no: `nsit update <id> --keep-ref \'<the missing path>\'`, so it is not raised again.',
   );

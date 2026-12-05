@@ -442,3 +442,13 @@ test('the edit printed for a reworded line passes the guard, one line or two, an
     assert.deepEqual(staleRefs(openStore(root)), []);
   }
 });
+
+test('the stale notice asks for the missing name, and for one proposal per session', () => {
+  const { staleNotice } = require('../lib/notices.js');
+  const root = staleProject();
+  start(root);
+  const text = staleNotice(staleRefs(openStore(root)));
+  assert.match(text, /names `src\/dates\.js`, which is not there/);
+  assert.match(text, /name the missing file or folder/);
+  assert.match(text, /Propose it once per session/);
+});

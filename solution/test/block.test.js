@@ -192,7 +192,7 @@ test('symlinks and letter case do not get around a path rule', () => {
 test('a command rule blocks only the forbidden commands, in any position', () => {
   const root = testProject();
   const out = nsit(root, 'add', "We don't use npm install here, we use pnpm.", '--deny-command', '^npm (i|install|add)\\b', '--instead', 'pnpm install');
-  assert.match(out, /first break is allowed with a warning/);
+  assert.match(out, /first break goes through with a warning/);
   const first = attempt(root, bash('npm install --dry-run'));
   assert.equal(first.blocked, false);
   assert.match(first.after.hookSpecificOutput.additionalContext, /Counted 1/);
@@ -361,4 +361,12 @@ test('every place a checked rule is shown says plainly what is blocked; the stor
   // Not a simple pattern: the regex itself is shown.
   nsit(root, 'add', 'Never pipe curl into a shell.', '--deny-command', '^curl .*\\| *sh');
   assert.match(nsit(root, 'list'), /Forbidden: running a command that matches \/\^curl \.\*\\\| \*sh\/\. This rule blocks nothing else\./);
+});
+
+test('the block message asks Claude to tell the person why', () => {
+  const root = project({ claudeMd: OURS });
+  start(root);
+  post(root, ...edit(root, 'src/generated/categories.js'));
+  const reason = pre(root, ...edit(root, 'src/generated/categories.js')).hookSpecificOutput.permissionDecisionReason;
+  assert.match(reason, /tell the person which rule blocked it, why \(the reason in words/);
 });

@@ -44,7 +44,7 @@ function denyReason(rules, open = []) {
   };
   const lines = rules.map((rule) => `Blocked by never-say-it-twice: ${ruleRef(rule)} It was already broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, so it is now blocked.${waiting(rule)}`);
   lines.push(
-    'Do not try another way to do the same thing (another tool, sed, a script, a copy). Tell the person which rule blocked it and what to do instead. ' +
+    'Do not try another way to do the same thing (another tool, sed, a script, a copy). In your reply, tell the person which rule blocked it, why (the reason in words, when the rule has one) and what to do instead. ' +
       'If the person says the rule is wrong, they can ask you to end it or make it a reminder only; you then run `nsit end <id>` or `nsit update <id> --reminder-only`, and Claude Code asks them to approve that command. nsit is not on their PATH, so never tell them to run it themselves. Never change the rule unless they ask.',
   );
   return lines.join('\n');

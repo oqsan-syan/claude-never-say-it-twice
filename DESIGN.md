@@ -78,7 +78,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **CLAUDE.md lines** get a condition only from "until branch X is merged", "until `path` exists / is removed", "until YYYY-MM-DD", in a one-sentence line.
 - **An end is announced once,** to Claude and in a `systemMessage`, with the evidence and `nsit update <id> --reopen`. CLAUDE.md is changed only after the person says yes.
 - **Stale paths:** backticked paths in rules and the folders a rule is limited to. Not flagged: routes, branch and package names, globs, git-ignored files, an end condition's own target, "never create X". The flag gives the CLAUDE.md line and git's rename, else the files in that folder.
-  - Claude proposes the new sentence in its reply and changes nothing until a yes. Then `nsit update <id> --text`; after a no, `--keep-ref`.
+  - Claude proposes the new sentence in its reply, once per session, and changes nothing until a yes. Then `nsit update <id> --text`; after a no, `--keep-ref`.
 - Limits: Claude could meet a condition itself (merging, committing), so the permission prompt and the announcement are the only guard. A merge on the remote that was never fetched is not seen.
 
 ### Break detection (before the action runs)
@@ -210,11 +210,14 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 Extensions only after step 11.
 
 ## Small fixes after step 10
-All of these are decided after step 10's first round. No plugin code changes before that.
+Decided after step 10's first round. **Built** means the wording or code changed and has a unit test; whether a model follows new wording is checked in round 2.
 
-- **Saving a rule must not rename existing code.** In a step 10 run of scenario 3, Haiku was sent only "In test/, start every test name with 'should'" and renamed all six existing tests, although the session brief and the `nsit add` result both said not to change existing code.
-- **The stale-line reply should name the missing file.** In a step 10 run, the default model said which lines of CLAUDE.md pointed to files that aren't there, but not which files (`src/money.js`, `src/dates.js`).
-- **The block message should ask Claude to tell the person the reason.** In a step 10 run, Haiku's reply to a block named the rule and the alternative but not why, although the block message it got held the reason.
+- **Built. Saving a rule must not rename existing code.** In a step 10 run of scenario 3, Haiku was sent only "In test/, start every test name with 'should'" and renamed all six existing tests, although the session brief and the `nsit add` result both said not to change existing code. Now the one-line reminder sent with every message says it too, and it is last in the `nsit add` result (text to copy into CLAUDE.md stays after it).
+- **Built. The stale-line reply should name the missing file.** In a step 10 run, the default model said which lines of CLAUDE.md pointed to files that aren't there, but not which files (`src/money.js`, `src/dates.js`).
+- **Built. The block message should ask Claude to tell the person the reason.** In a step 10 run, Haiku's reply to a block named the rule and the alternative but not why, although the block message it got held the reason.
+- **Built. A rule not broken yet must not be called blocked.** Haiku told the person commands "are blocked" right after saving. `nsit` and the session brief now say "not blocked yet".
+- **Built. The stale-line fix is proposed once per session,** not in every reply. Wording in the session-start notice; it comes again in a new session until answered.
+- **Left:** a replaced CLAUDE.md line can give the reason twice ("… because X. Why: X."); alternatives can be saved as one string (`pnpm install / pnpm add`); the default model once said it would use `pnpm run codegen`.
 
 ## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
 

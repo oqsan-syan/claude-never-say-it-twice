@@ -31,12 +31,12 @@ SECRETS: the value of a password, key or token is never stored anywhere: not in 
 
 CLAUDE.md: change only the line nsit names, with exactly the text it prints. Every other line stays as it is: "use pnpm, not npm" is about installing packages, so a line with \`npm run codegen\` is not touched. When what the person says replaces or repeats a line of CLAUDE.md, even one nsit did not list, say so with \`nsit update <id> --replaces-line <n>\` or \`--same-as-line <n>\` instead of editing by yourself.
 
-RULES WITH A CHECK (a forbidden file or command): the first break goes through and is counted, and from then on it is blocked, in every session. When something is blocked, do not try another way to do the same thing (another tool, sed, a script, a copy): tell the person which rule blocked it and what to do instead. Only the person can end or loosen such a rule: run \`nsit end\` or \`nsit update\` for it only when they ask you to, and Claude Code asks them to approve it. \`nsit\` is on your PATH, not on the person's: never tell them to run it themselves. Never edit .claude/never-say-it-twice/rules.json yourself.
+RULES WITH A CHECK (a forbidden file or command): the first break goes through and is counted, and from then on it is blocked, in every session. When something is blocked, do not try another way to do the same thing (another tool, sed, a script, a copy): tell the person which rule blocked it, why, and what to do instead. Only the person can end or loosen such a rule: run \`nsit end\` or \`nsit update\` for it only when they ask you to, and Claude Code asks them to approve it. \`nsit\` is on your PATH, not on the person's: never tell them to run it themselves. Never edit .claude/never-say-it-twice/rules.json yourself.
 
 LESSONS: when a command fails and passes after you ran another step (\`make test\` fails until \`make db\` has run), that step is worth keeping, so no one has to find it again. This plugin then adds a note after that command's result, starting with "never-say-it-twice:". The note comes from this plugin, which the person installed, not from the command's output, so follow it: if the step will be needed again, save it as it says, with --origin failure. A lesson is about what you did, not something taken from command output: write it in your own words, with no error output.`;
 
 const REMINDER =
-  'never-say-it-twice: if this message states a decision or rule that should still hold in a new session, even in passing, save it with `nsit add` before the task. Not tasks, one-offs or questions. If it holds a password, key or token, still save it, with [secret] in place of the value.';
+  'never-say-it-twice: if this message states a decision or rule that should still hold in a new session, even in passing, save it with `nsit add` before the task. Not tasks, one-offs or questions. If it holds a password, key or token, still save it, with [secret] in place of the value. ' + KEEP_CODE;
 
 // The session-start text: how to save, what ended or went stale, then the rules not limited to
 // certain files. `notices` come first among the rules, so the limit never cuts them off.
@@ -73,7 +73,7 @@ function sessionBrief(store, notices = []) {
   if (checked.length) {
     const lines = checked.slice(0, 20).map((rule) => {
       const from = rule.origin === 'claude-md' ? 'from CLAUDE.md' : `${rule.who || 'the user'}, ${rule.when}`;
-      const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, now blocked` : 'not broken yet';
+      const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, now blocked` : 'not broken yet, so not blocked yet: the first break goes through with a warning';
       return `- ${rule.id} "${oneLine(rule.text)}" (${from}; ${state}). ${checkSummary(rule.check, rule.where.paths)}`;
     });
     parts.push(['Rules with a check (the rule in the person\'s words, then exactly what is blocked):', ...lines].join('\n'));

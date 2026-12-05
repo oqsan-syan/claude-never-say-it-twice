@@ -198,7 +198,7 @@ function describe(rule) {
   if (where.length) lines.push(`    applies to: ${where.join(', ')}`);
   if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}${rule.untilSeen?.state === 'met' ? ' (already met when saved: never ended by itself)' : ''}`);
   if (rule.check) {
-    const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet: the first break is allowed with a warning';
+    const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet, so NOT blocked yet: the first break goes through with a warning, and only later ones are blocked';
     lines.push(`    check: ${checkSummary(rule.check, rule.where.paths)} (${state})`);
   } else {
     lines.push('    reminder only');
@@ -216,21 +216,25 @@ function notes(store, rule, say, command = 'add') {
   if (!rule.check && sign.test(rule.text)) {
     say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
   }
-  say(KEEP_CODE); // before the CLAUDE.md part, so any text to copy stays last
-  claudeMdNotes(store, rule, say);
+  if (rule.check && !rule.breaks) say(`When you tell the person, don't say it is blocked: ${rule.id} is not blocked yet. The first break goes through with a warning, and it is blocked after that.`);
+  // The keep-code sentence comes last, except that text to copy into CLAUDE.md stays after it.
+  const copy = [];
+  claudeMdNotes(store, rule, say, (text) => copy.push(text));
+  say(KEEP_CODE);
+  copy.forEach((text) => say(text));
 }
 
 // What to do in CLAUDE.md so that the rule is there once at most.
-function claudeMdNotes(store, rule, say) {
+function claudeMdNotes(store, rule, say, copy) {
   if (rule.replaces) {
     const edit = replacementEdit(store, rule);
-    if (edit) say(edit);
-    section(store, say);
+    if (edit) copy(edit);
+    section(store, copy);
     return;
   }
   const related = rule.line ? [] : relatedItems(store, rule);
   if (!related.length) {
-    section(store, say);
+    section(store, copy);
     return;
   }
   const same = related.find((item) => sameSentence(rule, item.text));
@@ -245,7 +249,7 @@ A) ${rule.id} makes one of those lines outdated or contradicts it: nsit update $
 B) One of them already says what ${rule.id} says: nsit update ${rule.id} --same-as-line <number>
 C) Neither: leave those lines exactly as they are.`);
   const change = sectionChange(store.root, store.rules);
-  if (change) say(`Then, only in case C: ${change}`);
+  if (change) copy(`Then, only in case C: ${change}`);
 }
 
 // --replaces-line and --same-as-line: the CLAUDE.md item named, checked before anything is saved.

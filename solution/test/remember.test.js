@@ -188,3 +188,23 @@ test('"approval from Ana" keeps her name: she is the one who decides', () => {
   assert.equal(who, 'Ana');
   assert.doesNotMatch(out, /left out/);
 });
+
+test('the reminder sent with every message says a rule is not a request to change code', () => {
+  const out = hook('user-prompt-submit.js', { prompt: 'x' }).additionalContext;
+  assert.ok(out.includes(KEEP_CODE) && !out.includes('\n'));
+});
+
+test('the keep-code sentence is last in the result, after the CLAUDE.md choices', () => {
+  const root = project({ claudeMd: '- Tests use Jest.\n' });
+  const scoped = nsit(root, 'add', "In tests, start every test name with 'should'.", '--path', 'test/**');
+  assert.match(scoped, /Do exactly one of these/);
+  assert.ok(scoped.trim().endsWith(KEEP_CODE));
+});
+
+test('a rule not broken yet is described as not blocked yet, in nsit and in the brief', () => {
+  const root = project();
+  const out = nsit(root, 'add', 'Use pnpm, not npm install.', '--deny-command', '^npm (i|install)\\b');
+  assert.match(out, /NOT blocked yet: the first break goes through with a warning/);
+  assert.match(out, /don't say it is blocked: r1 is not blocked yet/);
+  assert.match(brief(root), /not broken yet, so not blocked yet/);
+});
