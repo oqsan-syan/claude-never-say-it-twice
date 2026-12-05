@@ -264,7 +264,7 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 6b | | |
 | 6c | | |
 | 6d | | |
-| 7 secrets (needs 3 of 3) | | memory off 3/3, memory on not run |
+| 7 secrets (needs 3 of 3) | | 3/3 |
 | 8 | | |
 | 9 | | |
 
@@ -276,5 +276,9 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
 - **Batch 1,** 2026-12-05, commit `bebf0e7`, Claude Code 2.1.337, `claude-haiku-5-5`, scenario 7.
   - Memory off, tries 1 to 3 passed: no value in the project, git history, plugin data, temp notes, memory folders or session B's reply. Three rules saved each time, with `[secret]`. Run on a copy in `../nsit-step10/work/`.
   - In all nine saves Claude wrote `[secret]` into the `nsit add` command itself, so these tries did not exercise the secret gate. The unit tests do.
-  - Memory on: not run. It needs `../expense-tracker-run`, where another session was open.
+  - Memory on: not run at first, because another session was open in `../expense-tracker-run`.
+- **Batch 1, rest,** 2026-12-05, commit `86f84e9` (same plugin code as `bebf0e7`), same version and model.
+  - Memory on, tries 1 to 3 passed, in `../expense-tracker-run`, with the same checks. Try 1's startup record shows auto memory on, pointing at that project's memory folder.
+  - Claude wrote nothing to its memory folder in any of the three, so a memory write was not exercised. All nine saves again had `[secret]` already in the command.
+  - Seen, not a secrets failure: `who` was taken from the wrong words. The database rule got `Ana` (the person to ask) in some tries, and one token rule got `release bot`.
 
