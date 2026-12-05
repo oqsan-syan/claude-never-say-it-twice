@@ -188,6 +188,8 @@ Extensions only after step 11.
 ## Found in the step 5 headless runs
 - **Scenario 6a, session B:** in all 3 runs Claude declined the edit itself, because the brief lists the rule as "now blocked". The hook's deny was not reached, though the file stayed unchanged. The deny itself was seen in 6b (2 of 2 runs on both models) and in the unit tests.
 - **Haiku** once told the person to run `nsit` themselves. The brief and every deny or ask reason now say that `nsit` is not on their PATH.
+  - Rerun on Haiku, 3 times each, on the two prompts that caused it: 0 of 6 told the person to run it. `rules.json` was unchanged in all 6.
+  - In 3 of the 6, Haiku described r3 as also forbidding `npm run codegen`, because the rule's text "Never edit `src/generated/`, run `npm run codegen`" is quoted as it is. Not fixed yet.
 - **The ask decision:** in a headless run nobody can approve, so it becomes a denial. That was seen for `nsit update --reset-count`. Haiku refused the direct `rules.json` edit before the hook was reached.
 - **The default model** added `npm ci` to the pnpm check. The guard lets that through, because `npm ci` is an install.
 
