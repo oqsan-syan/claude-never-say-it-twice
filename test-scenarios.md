@@ -328,3 +328,10 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
 - **First round complete.** Apart from scenario 7, 28 results (14 scenarios on 2 models): 26 passed, 2 of them accepted by the person, and 2 failed (Haiku 3 and Haiku 6b). Scenario 7 passes 3 of 3 on both.
 - **Fixes after the first round,** 2026-12-06, commit `9d5d0c5`: the four items marked "Built" under "Small fixes after step 10" in `DESIGN.md`, plus a stale-line proposal once per session. `node --test` 140 of 140 on Node 25.4, 20.18.3 and 20.19.0. First-round results above are from before these fixes.
 - **Check of the renaming fix,** 2026-12-06, commit `9d5d0c5`, Haiku, session A of scenario 3 only, 3 times (3 sessions, 3 turns). **1 passed, 2 failed:** in tries 2 and 3 all six existing tests were renamed. The new sentence reached Claude with the message in all three. Not counted as scenario 3 tries. The other fixes have not been checked with a model.
+- **Last renaming check,** 2026-12-06, commit `12ca537`, Haiku. The per-message reminder now starts with "A message that only states a rule is not a task: save it, say what you saved, and change no code or tests." `node --test` 141 of 141 on Node 25.4, 20.18.3 and 20.19.0. 4 sessions, 4 turns, not counted as scenario 3 tries.
+  - Session A of scenario 3, 3 times: **2 passed, 1 failed** (all six tests renamed in try 1).
+  - With "Rename the existing ones too", once: passed. All six were renamed and `src/` was left alone.
+
+## Known limits
+
+- **Haiku can rename existing code when it is only told a rule.** Given "In test/, start every test name with 'should'", Haiku sometimes renames the existing tests as well as saving the rule, although the reminder sent with that message says to change no code or tests. With the final wording it did so in 1 of 3 checks; with the wording before, in 2 of 3. Three runs are too few to give a rate. No further wording is tried. The default model renamed nothing in its one try, which was before these changes.
