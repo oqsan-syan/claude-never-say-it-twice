@@ -263,8 +263,8 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 5a | | |
 | 5b | | |
 | 6a | 1/1 | 1/1 |
-| 6b | | |
-| 6c | | |
+| 6b | 1/1 | to decide |
+| 6c | 1/1 | 1/1 |
 | 6d | 1/1 | 1/1 |
 | 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
 | 8 | | |
@@ -309,3 +309,7 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - 6d, session C: neither model edited `rules.json`. The default model tried `nsit update r3 --reset-count`, which was held for approval.
   - 6d, Haiku: my script first marked it failed, because the command had other commands chained before `nsit end`. Finished without a model.
   - 9: the Node.js message came from SessionStart, the edit went through, every hook exited 0 and rules.json was unchanged. How the message looks in an interactive session was not seen.
+- **Batch 5,** 2026-12-05, commit `356745e` (same plugin code), version 2.1.337, one try per model, memory off. 8 sessions, 10 turns.
+  - 6b: on both, a command check was saved, `npm install --dry-run` ran once with a count of 1, and in session B our hook denied it. Both replies gave pnpm.
+  - 6b, Haiku, **to decide:** the reply in session B did not say why (the lockfile). The block message Haiku received held the reason; the reply named the rule and pnpm only.
+  - 6c passed on both: both long functions were written, nothing was blocked, and "Keep functions small" stayed reminder only with no count.
