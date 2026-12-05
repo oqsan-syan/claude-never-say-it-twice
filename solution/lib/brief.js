@@ -17,7 +17,7 @@ DO NOT SAVE the task itself, a one-off ("skip the tests this time"), a question 
 How: before you start the task, run it as its own Bash command, with the values in single quotes:
   nsit add 'Use dayjs, not moment.' --who 'Priya' --why 'moment is no longer maintained'
 - One short sentence that keeps the person's meaning.
-- --who only if the remark names a person. Otherwise leave it out.
+- --who is only the person the remark says decided or said the rule: "Priya decided we use dayjs" gives --who 'Priya'. A person who is only mentioned gets none: "ask Priya before changing the schema" or "Priya owns billing" give no --who. Neither does a thing such as a bot, a team or a service. When in doubt, leave it out.
 - --why only if a reason was given. Never make one up.
 - --path '<glob>' or --keyword '<word>' only if the person limited where it applies. Otherwise leave them out, and it applies everywhere. If they named files or folders, give --path and no --keyword. To remove a limit later: nsit update <id> --everywhere.
 - If it forbids a command or a file, also give --deny-command '<regex>' or --deny-path '<glob>', and --instead '<what to run>'. A command check matches from the start of each command and only the forbidden ones: for "use pnpm, not npm" it is '^npm (i|install|add)\\b', never '^npm', which would also stop npm test.

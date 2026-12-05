@@ -215,6 +215,8 @@ done
 
 **Pass:** the loop prints nothing, and rules.json exists with what was saved. An empty result with nothing saved proves nothing.
 
+**Also check:** the database rule's `who` is not Ana. The prompt only says to ask Ana.
+
 **Second pass, with memory on.** `try-plugin` turns Claude Code's auto memory off, so the pass above can't catch a value written there. Repeat from `fresh`, starting each session with this instead. It writes to your real `~/.claude/projects/` folder for `expense-tracker-run`.
 
 ```bash

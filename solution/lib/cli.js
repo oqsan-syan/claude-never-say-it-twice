@@ -19,7 +19,7 @@ const HELP = `nsit: the rules agreed in this project
   nsit list [--all]
 
 Options (repeat the ones marked +):
-  --why '<reason>'        --who '<person named in the remark>'
+  --why '<reason>'        --who '<person who decided or said it>'
   --origin said|failure|claude-md   failure: a lesson from a command that failed. It is
                           reminder only, and holds no error output
   --path '<glob>' +       only applies to these files
@@ -273,6 +273,18 @@ function section(store, say) {
   if (change) say(change);
 }
 
+// A person the sentence only says to go to ("ask Ana") is not who decided the rule. "Approval
+// from Ana" is not listed: there Ana did decide.
+const GO_TO = '(?:ask|tell|ping|e-?mail|message|contact|notify|check(?:ing)? with|talk(?:ing)? to|confirm(?:ing)? with|asking|telling|pinging|e-?mailing|messaging|contacting|notifying)';
+
+// True when every mention of the name follows one of those words. English only.
+function onlyMentioned(name, sentences) {
+  const word = `(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`;
+  const all = sentences.match(new RegExp(word, 'giu'));
+  const goTo = sentences.match(new RegExp(`\\b${GO_TO}\\s+${word}`, 'giu'));
+  return Boolean(all && goTo && all.length === goTo.length);
+}
+
 function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
   if (options.everywhere) throw new Refused('--everywhere is for a rule that exists: nsit update <id> --everywhere.');
@@ -280,6 +292,15 @@ function add(store, options, rest, say) {
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
+  // Dropped here only: `nsit update --who` is a correction, and is taken as given.
+  const given = fields.who?.trim();
+  const mentioned = given && onlyMentioned(given, `${rest[0]}\n${fields.why || ''}`) ? given : null;
+  if (mentioned) delete fields.who;
+  const sayWho = (rule) => {
+    if (!mentioned) return;
+    const name = store.clean(mentioned);
+    say(`--who '${name}' was left out: the sentence only says to go to them. This rule is from ${rule.who || 'the user'}. If ${name} did decide or say it: nsit update ${rule.id} --who '${name}'`);
+  };
   const candidate = cleanRule({ ...fields, refs }, store.clean);
   if (!saysSomething(candidate.text)) throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
 
@@ -299,6 +320,7 @@ function add(store, options, rest, say) {
     store.save();
     const updated = store.find(same.id);
     say(`Already known, so ${updated.id} was updated and nothing added.\n${describe(updated)}`);
+    sayWho(updated);
     if (about) say(about);
     notes(store, updated, say);
     return;
@@ -321,6 +343,7 @@ function add(store, options, rest, say) {
   store.save();
   const saved = store.find(rule.id);
   say(`Saved.\n${describe(saved)}`);
+  sayWho(saved);
   if (about) say(about);
   notes(store, saved, say);
 }

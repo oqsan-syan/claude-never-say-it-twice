@@ -26,7 +26,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 ### Where rules live
 - **`.claude/never-say-it-twice/rules.json` is the source of truth, and it is committed.** One entry per rule:
   - `text` and `why`.
-  - `who`: the person named in the remark. If nobody is named, git `user.name`. If that's empty, "the user".
+  - `who`: the person the remark says decided or said the rule, not one who is only mentioned ("ask Ana"). If there is none, git `user.name`. If that's empty, "the user". `nsit add` also drops a name that the sentence only uses after "ask", "tell", "contact", "check with" and the like (English only); `nsit update --who` is taken as given.
   - `when` (date) and `origin`: said, learned from a failure, or from CLAUDE.md.
   - `where`: path globs and/or keywords. Empty means everywhere. Either one is enough to bring the rule up. `nsit update <id> --everywhere` removes both.
   - `check`: see *Break detection*.

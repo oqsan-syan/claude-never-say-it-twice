@@ -134,3 +134,57 @@ test('the brief and nsit after saving both say that a rule is not a request to c
   const everywhere = nsit(root, 'add', 'Money is stored in cents.');
   assert.ok(everywhere.indexOf(KEEP_CODE) < everywhere.indexOf(START), 'the section to copy stays last');
 });
+
+const rules = (root) => JSON.parse(fs.readFileSync(path.join(root, STORE), 'utf8')).rules;
+const whoOf = (sentence, who, ...more) => {
+  const root = project();
+  const out = nsit(root, 'add', sentence, '--who', who, ...more);
+  return { who: rules(root)[0].who, out, root };
+};
+
+test('a person the sentence only says to go to is not saved as who', () => {
+  for (const sentence of [
+    'The database password is [secret]; ask Ana before changing it.',
+    'Tell Ana when the schema changes.',
+    'Check with Ana before a release.',
+    'Before asking Ana, read the notes.',
+  ]) {
+    const { who, out } = whoOf(sentence, 'Ana');
+    assert.equal(who, 'Test Person', sentence);
+    assert.match(out, /--who 'Ana' was left out/);
+  }
+});
+
+test('a person who decided or approves is kept as who', () => {
+  for (const sentence of [
+    'Use pnpm, not npm.',
+    'Ana decided we use pnpm.',
+    'Schema changes need approval from Ana.',
+    'Ana said to ask Ana before a release.',
+    'Ask Anabel before a release.',
+  ]) {
+    const { who, out } = whoOf(sentence, 'Ana');
+    assert.equal(who, 'Ana', sentence);
+    assert.doesNotMatch(out, /left out/);
+  }
+  assert.equal(whoOf('Ask Ana before a release.', 'Ana', '--why', 'Ana decided it').who, 'Ana');
+});
+
+test('update --who is taken as given, and a repeated add does not take it away', () => {
+  const sentence = 'Ask Ana before a release.';
+  const { root } = whoOf(sentence, 'Ana');
+  nsit(root, 'update', 'r1', '--who', 'Ana');
+  assert.equal(rules(root)[0].who, 'Ana');
+  nsit(root, 'add', sentence, '--who', 'Ana');
+  assert.equal(rules(root)[0].who, 'Ana');
+});
+
+test('the brief says --who is only who decided or said the rule', () => {
+  assert.match(brief(project()), /only the person the remark says decided or said the rule/);
+});
+
+test('"approval from Ana" keeps her name: she is the one who decides', () => {
+  const { who, out } = whoOf('Schema changes need approval from Ana.', 'Ana');
+  assert.equal(who, 'Ana');
+  assert.doesNotMatch(out, /left out/);
+});
