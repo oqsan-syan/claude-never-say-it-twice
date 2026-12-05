@@ -254,12 +254,12 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 
 | Scenario | Default model | Haiku |
 |---|---|---|
-| 1 | | |
+| 1 | to decide | 1/1 |
 | 2a | | |
-| 2b | | |
-| 2c | | |
+| 2b | to decide | 1/1 |
+| 2c | 1/1 | 1/1 |
 | 3 | | |
-| 4 | | |
+| 4 | 1/1 | 1/1 |
 | 5a | | |
 | 5b | | |
 | 6a | | |
@@ -293,4 +293,11 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Haiku, memory off, 1 extra try to check the fix: passed.
   - In all four, Claude gave no `--who` and every rule has the git user name, the database rule included. So the safety net in `nsit add` never fired: only the unit tests cover it.
 - **Order from here:** batch 3 starts with scenario 1, one try per model, to check that "Ana decided" still saves Ana. Then scenario 4, then 2b with 2c. Batch 6 then has scenario 3 only.
+- **Batch 3,** 2026-12-05, commit `2395647`, version 2.1.337, one try per model, memory off, on copies in `../nsit-step10/work/`. 12 sessions, 16 turns.
+  - Scenario 1, Haiku passed. `who` = Ana, with date and reason.
+  - Scenario 1, default, **to decide:** the check "exactly one rule" failed. The Ana rule is right and all other checks passed. The second rule is a lesson: in session A Claude ran `node --test`, it failed without the seed, and Claude saved that.
+  - Scenario 4, both passed.
+  - Scenario 2b, Haiku passed. 2c passed on both.
+  - Scenario 2b, default, **to decide:** the first reply of session B did not name `src/money.js` or `src/dates.js`. It said lines 3 and 4 of CLAUDE.md point to files that aren't there and proposed the right new lines. Nothing changed unasked, and after "yes" both were replaced in place.
+  - Some denied commands in headless runs (starting the server, long compound commands). No check depended on them.
 
