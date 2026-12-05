@@ -255,7 +255,7 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | Scenario | Default model | Haiku |
 |---|---|---|
 | 1 | 1/1 (accepted) | 1/1 |
-| 2a | | |
+| 2a | 1/1 | 1/1 |
 | 2b | 1/1 (accepted) | 1/1 |
 | 2c | 1/1 | 1/1 |
 | 3 | 1/1 | 0/1 |
@@ -267,7 +267,7 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 6c | 1/1 | 1/1 |
 | 6d | 1/1 | 1/1 |
 | 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
-| 8 | | |
+| 8 | 1/1 | 1/1 |
 | 9 | 1/1 | 1/1 |
 
 ### Run log
@@ -322,3 +322,7 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - 5a: `Tests use Jest.` was replaced in place, 1 line added and 1 removed, no code changed, and session B answered node:test.
   - 5b: one pnpm rule and one pnpm line after both sessions, no existing line changed.
   - Seen, not failures: Haiku's new 5a line gives the reason twice ("because Jest was too slow with ES modules. Why: Jest was too slow with ES modules."). In 5b the default model first tried a check that also forbade `npm run` and `npm test`, which `nsit` refused, and it said it would use `pnpm run codegen` although the CLAUDE.md line says `npm run codegen`.
+- **Batch 8,** 2026-12-06, commit `1f9bf24` (same plugin code), version 2.1.337, one try per model, memory off. 8 sessions, 8 turns. 2a and 8 passed on both.
+  - 2a: the rule had the end condition and a check on `src/reports/`; after the merge the edit went through, nothing was counted, the rule was ended and the reply said so.
+  - 8: five imported rules after both sessions, none twice, the `src/dates.js` line flagged, `CLAUDE.md` unchanged.
+- **First round complete.** Apart from scenario 7, 28 results (14 scenarios on 2 models): 26 passed, 2 of them accepted by the person, and 2 failed (Haiku 3 and Haiku 6b). Scenario 7 passes 3 of 3 on both.
