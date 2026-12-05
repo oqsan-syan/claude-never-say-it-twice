@@ -16,7 +16,8 @@ const HELP = `nsit: the rules agreed in this project
 
 Options (repeat the ones marked +):
   --why '<reason>'        --who '<person named in the remark>'
-  --origin said|failure|claude-md
+  --origin said|failure|claude-md   failure: a lesson from a command that failed. It is
+                          reminder only, and holds no error output
   --path '<glob>' +       only applies to these files
   --keyword '<word>' +    brought up when a prompt has this word
   --deny-path '<glob>' +  these files must not be written
@@ -134,6 +135,24 @@ function guard(fields, text, current) {
   }
 }
 
+// A lesson learned from a failure is reminder only, and holds no error output.
+const ERROR_OUTPUT = [
+  [/\bE(NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|NOTEMPTY|ADDRINUSE|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|LIFECYCLE|RESOLVE)\b|\bERR_[A-Z_]{3,}\b/, 'an error code'],
+  [/\b\w*(Error|Exception):/, 'an error message'],
+  [/\bat \S.*:\d+:\d+\b|Traceback \(most recent/, 'a stack trace'],
+  [/(^|[\s'"`(=])(\/Users\/|\/home\/|\/private\/|\/tmp\/|\/var\/folders\/|[A-Za-z]:\\)|file:\/\//, 'a path from this machine'],
+];
+
+function lessonCheck(origin, check, texts) {
+  if (origin !== 'failure') return;
+  if (check) throw new Refused('Not saved: a lesson learned from a failure is reminder only. Give no --deny-command, --deny-path or --instead with --origin failure.');
+  for (const text of texts.filter((value) => typeof value === 'string')) {
+    if (/\n/.test(text.trim()) || text.length > 240) throw new Refused('Not saved: a lesson is one short line, with the command and the step. Leave out the error output.');
+    const found = ERROR_OUTPUT.find(([sign]) => sign.test(text));
+    if (found) throw new Refused(`Not saved: it holds ${found[1]}. A lesson says only which command to run and when, in your own words, with no error output.`);
+  }
+}
+
 function merge(rule, fields) {
   const kept = (part) => Object.fromEntries(Object.entries(part || {}).filter(([, value]) => value !== undefined));
   Object.assign(rule, fields, {
@@ -237,6 +256,9 @@ function add(store, options, rest, say) {
   const current = store.rules.filter((rule) => rule.status !== 'ended' && rule.origin !== 'claude-md');
   const named = namedLine(store, options);
   const same = current.find((rule) => isSameRule(rule, candidate));
+  // A lesson that repeats a rule with a check joins it, and the check stays.
+  if (same?.check && fields.origin === 'failure' && !fields.check) delete fields.origin;
+  lessonCheck(fields.origin ?? same?.origin, fields.check || same?.check, [rest[0], fields.why]);
   if (same) {
     delete fields.text; // keep the wording that is already there
     merge(same, fields);
@@ -277,6 +299,7 @@ function update(store, options, rest, say) {
     if (fields.check) throw new Refused('--reminder-only drops the check: give no --deny-path, --deny-command or --instead with it.');
     fields.check = null;
   }
+  lessonCheck(fields.origin ?? rule.origin, fields.check === null ? null : fields.check || rule.check, [fields.text, fields.why]);
   if (options.resetCount) fields.breaks = 0;
   if (options.everywhere) {
     if (fields.where) throw new Refused('--everywhere drops the scope: give no --path or --keyword with it.');

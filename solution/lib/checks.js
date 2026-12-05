@@ -53,7 +53,11 @@ const READ_ONLY = new Set(
     'cut uniq column test [ true false cd pushd popd sleep date whoami env printenv history man help')
     .split(' '),
 );
-const GIT_READ = new Set('diff log show status blame grep ls-files ls-tree rev-parse describe shortlog reflog add commit fetch push remote config branch tag'.split(' '));
+const GIT_READ = new Set(
+  ('diff log show status blame grep ls-files ls-tree rev-parse describe shortlog reflog add commit fetch push remote config branch tag ' +
+    'check-ignore check-attr cat-file rev-list show-ref for-each-ref ls-remote merge-base name-rev count-objects var version help')
+    .split(' '),
+);
 const DESTRUCTIVE = new Set('rm rmdir unlink mv cp rsync git find chmod chown sed perl prettier eslint biome tar unzip ln trash shred'.split(' '));
 const WRITES = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
 

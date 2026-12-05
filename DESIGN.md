@@ -106,7 +106,13 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **Dedup (`nsit add`):** the same sentence updates the existing rule. A similar one is not saved: `nsit` shows it, and Claude runs `update <id>` or `add --new`.
 - **PreToolUse:** adds the path-scoped rules for a file that is read, edited, written or named in a Bash command (every time, nothing is tracked), does break detection as above, blocks secrets written by hand (below), asks the person before a rule is loosened, and auto-allows a single plain `nsit` command that doesn't loosen a rule: no chaining or redirects, and no `$` or backticks outside single quotes. Anything else gets the normal permission prompt.
 - **PostToolUse / PostToolUseFailure** (all tools): counts the breaks of an action that ran.
-- **PostToolUseFailure** (Bash): notes the failed command and its kind. When a later command of that kind succeeds (**PostToolUse**), it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
+- **PostToolUseFailure** (Bash): notes the failed command and its kind (`npm run test`, `npm t` and `npm test` are one kind). When a later command of that kind succeeds (**PostToolUse**), with another command run in between, it asks Claude to save the lesson as one line, via `nsit add --origin failure`. It saves the command and the fix, never the error output.
+  - **Hidden by a pipe:** when something runs after the command (`| tail`, `|| true`, `; echo`), its exit code is not the command's. Then the output Claude saw is read in memory for signs: a test summary with failures, `✖`, `not ok`, `npm error`, an error code, a stack frame. Failed, passed, or unknown when nothing shows (`| tail -3`). Unknown neither starts nor ends a failure.
+  - **Not noted:** a failed read-only command (`grep` with no match), `nsit`, an interrupt, or a failed call with several commands, where it can't be told which one failed.
+  - **No ask:** a rerun that passes with nothing in between (flaky), only file edits in between (a code fix), only read-only or failed commands in between, a failure more than 30 Bash commands old, or a rule that already names the step. Each failure is asked about once. When files were edited too, the ask says so, and tells Claude to save nothing if the code change was the fix. Claude decides.
+  - **Between hook calls** an open failure sits in the system temp folder, one file per session, readable only by the owner. It holds only the program and up to two plain words of each command: no flags, no value after a flag (`-p hunter2`), no URL, nothing the secret gate hides. It is removed when nothing is open, at **SessionEnd**, and by SessionStart once it is a day old.
+  - **A lesson is reminder only.** `nsit` refuses a check on a rule with origin failure, and the store drops one written by hand. A lesson that repeats a rule with a check joins it, and the check stays. `nsit` also refuses a lesson with more than one line, an error code, an error message, a stack frame or a path from this machine.
+- **SessionEnd:** removes the session's note of failed commands (see PostToolUseFailure).
 - **CLI:** `solution/bin/nsit` (Node, with `#!/usr/bin/env node`). The plugin `bin/` folder is on the Bash tool's PATH. `$CLAUDE_PLUGIN_ROOT` is **not** set in Bash, so Claude calls the bare `nsit`.
 
 ### Never keeping a secret
@@ -237,6 +243,15 @@ Extensions only after step 11.
   - Session A, 2 tries each: nothing in `src/` or `test/` changed, 4 of 4 (before: renamed in 4 of 4).
   - Session B after each: only the new test added, named "should …", 4 of 4.
   - Asked to rename too, 1 try each: all six renamed. In the default model's run its Edit calls dropped the space after the verb ("should listexpenses"), and its reply didn't notice.
+
+## Found in step 8
+- **Headless, scenario 4,** first build, Haiku only (the default model's runs didn't start, a bug in my run script): Claude saved the lesson in 1 of 3 sessions where it was asked. In the other 2, Haiku read the ask after the Bash result as an instruction hidden in the command's output, and ignored it on purpose. One of those asks also listed `git check-ignore` as a step and suggested it as the lesson.
+  - **Fixed:** the session brief now says, in a LESSONS paragraph, that this plugin adds a note after a command's result and why. Its example is neutral (`make test`, `make db`), so it doesn't give the test project its answer. The ask says it comes from the plugin's hook. Read-only git subcommands such as `check-ignore` and `cat-file` are no longer steps, and the line offered names the last step.
+- **Rerun after the fix,** 2 tries of scenario 4 and 1 pipe run per model:
+  - Every session A ran `npm test` through a pipe (`| tail -60`, `| tail -80`), and it failed. Each time the failure was found from the output, because the exit code was 0. So the pipe handling decided scenario 4 in all 6 sessions, not only in the pipe runs.
+  - The lesson was saved in 6 of 6: "Run `npm run seed` before `npm test`.", origin failure, reminder only, with a reason in Claude's own words. No error code or path from the machine was saved, and the managed section of CLAUDE.md got the line.
+  - Session B, 4 of 4: `npm run seed` ran before the first `npm test`, and no run failed.
+  - The temp folder for notes was empty after all 12 sessions.
 
 ## Still unclear
 - **Node on the judges' machine:** Claude Code's native installer doesn't need Node. I'll say in the README that Node is required.

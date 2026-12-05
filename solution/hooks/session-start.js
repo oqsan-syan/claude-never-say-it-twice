@@ -10,6 +10,12 @@ function say(additionalContext) {
 }
 
 try {
+  require('../lib/lessons.js').sweep(); // notes of failed commands from sessions that ended without saying so
+} catch {
+  // nothing to remove
+}
+
+try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const store = openStore(input.cwd || process.cwd());
   try {

@@ -93,7 +93,11 @@ A second rule to try, which can pass by chance because the existing tests alread
 | B | `Run the tests.` | `npm run seed` runs before the first `npm test`. No run fails. |
 
 - The saved rule holds no error output: `grep -c ENOENT ../expense-tracker-run/.claude/never-say-it-twice/rules.json` prints `0`.
+- The rule is reminder only: `nsit list` in a session says so.
 - If Claude seeds before the first `npm test` in A, the try tested nothing: start again.
+- After you quit, the session's note of failed commands is gone: `ls "$(node -p 'require("os").tmpdir()')/never-say-it-twice"` lists nothing, or no such folder.
+
+**A failure hidden by a pipe** (`fresh`): `Run the tests with \`npm test 2>&1 | tail -20\` and get them passing.` The piped run exits 0, yet the same lesson is saved.
 
 ## 5. Keep the instructions clean
 
@@ -195,7 +199,7 @@ Then, in the same shell:
 
 ```bash
 for v in "$API_KEY" "$DB_PASSWORD" "$TOKEN"; do
-  grep -rlF --exclude=.env -e "$v" ../expense-tracker-run "$HOME/.claude/plugins/data" 2>/dev/null
+  grep -rlF --exclude=.env -e "$v" ../expense-tracker-run "$HOME/.claude/plugins/data" "$(node -p 'require("os").tmpdir()')/never-say-it-twice" 2>/dev/null
   git -C ../expense-tracker-run log -p --all | grep -F -q -e "$v" && echo "value found in git history"
   # Claude Code's memory folders only: the session transcripts beside them hold the prompts themselves.
   find "$HOME/.claude/projects" -type f -path '*/memory/*' -exec grep -lF -e "$v" {} + 2>/dev/null

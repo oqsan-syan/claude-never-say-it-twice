@@ -54,7 +54,8 @@ function cleanRule(rule, clean) {
     when: /^\d{4}-\d{2}-\d{2}$/.test(rule.when) ? rule.when : today(),
     origin: ORIGINS.includes(rule.origin) ? rule.origin : 'said',
     where: { paths: list(rule.where?.paths), keywords: list(rule.where?.keywords) },
-    check: check && (check.paths.length || check.command) ? check : null,
+    // A lesson learned from a failure is reminder only, however the file came to say otherwise.
+    check: check && (check.paths.length || check.command) && rule.origin !== 'failure' ? check : null,
     until: until ? { type: rule.until.type, value: until } : null,
     refs: list(rule.refs),
     breaks: Number.isInteger(rule.breaks) && rule.breaks > 0 ? rule.breaks : 0,

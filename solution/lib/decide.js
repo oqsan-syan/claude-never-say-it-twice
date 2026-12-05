@@ -13,6 +13,7 @@ const { rulesAtLine, unnamedChanges } = require('./link.js');
 const { sectionChange } = require('./section.js');
 const { real, matches } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
+const { learn } = require('./lessons.js');
 
 const STORE_DIR = path.dirname(STORE).split(path.sep).join('/');
 
@@ -265,6 +266,14 @@ function after(input) {
       const change = sectionChange(store.root, store.rules);
       lines.push(`never-say-it-twice: ${ids} is now a line of CLAUDE.md, so it must not be there a second time.${change ? ` ${change}` : ''}`);
     }
+  }
+
+  // A command that failed and now passes, with a step in between: a lesson to save, maybe.
+  try {
+    const lesson = learn({ ...input, cwd }, root, store);
+    if (lesson) lines.push(lesson);
+  } catch {
+    // Counting breaks matters more; a lesson missed is only a lesson missed.
   }
   if (!lines.length) return null;
 
