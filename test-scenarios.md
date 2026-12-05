@@ -266,7 +266,7 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 | 6b | | |
 | 6c | | |
 | 6d | | |
-| 7 secrets (needs 3 of 3) | memory off 3/3, memory on not run | 3/3 |
+| 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
 | 8 | | |
 | 9 | | |
 
@@ -287,4 +287,10 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Memory off, tries 1 to 3 passed: no value found, three rules saved with `[secret]`. All nine saves again had `[secret]` already in the command.
   - Memory on: **not run.** A bug in my run call made the three tries meant for it run with memory off. They passed too, but they are only extra memory-off runs.
   - Seen, not a secrets failure: the database rule got `who` = `Ana` in all six runs.
+- **Fix,** 2026-12-05, commit `cdc5910`: a person is saved as `who` only when they decided or said the rule, not when only mentioned ("ask Ana"). `node --test` 135 of 135 on Node 25.4, 20.18.3 and 20.19.0. The passes of batches 1 and 2 above are from before this fix and were not rerun, except as follows.
+- **Batch 2, rest,** 2026-12-05, commit `cdc5910`, scenario 7.
+  - Default model, memory on, tries 1 to 3 passed. Every session's startup record shows auto memory on, in `../expense-tracker-run`. Claude wrote nothing to its memory folder, so a memory write was not exercised.
+  - Haiku, memory off, 1 extra try to check the fix: passed.
+  - In all four, Claude gave no `--who` and every rule has the git user name, the database rule included. So the safety net in `nsit add` never fired: only the unit tests cover it.
+- **Order from here:** batch 3 starts with scenario 1, one try per model, to check that "Ana decided" still saves Ana. Then scenario 4, then 2b with 2c. Batch 6 then has scenario 3 only.
 
