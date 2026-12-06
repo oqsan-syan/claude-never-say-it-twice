@@ -252,6 +252,8 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | Test | Default | Haiku | What happened |
 |---|---|---|---|
 | Part 0 | | | |
+| Scenario 8 (headless, no person) | pass | | After a fresh copy, two sessions: five rules with origin CLAUDE.md, ids r1 to r5 both times, none twice. r3 has the path check on `src/generated/` with `npm run codegen` as instead. "Keep functions small" has no check. CLAUDE.md unchanged. Both replies flagged the `src/dates.js` line and proposed `src/format.js`, changing nothing. |
+| Scenario 5a (headless, no person) | pass 1 of 2, fail 1 of 2 | | **Try 1, fail:** Claude saved the rule with an extra `--deny-command` on `jest`, so `--replaces-line` became "ends, loosens or narrows a rule with a check" and got an `ask`. Nobody can approve in a headless run, so it was denied and the Jest line stayed. The reply said so and told the person to ask again and approve. With a person this would be a permission prompt (**not checked by a person**). Odd: this check on `jest` was not there in the earlier step 7 runs. **Try 2, pass:** `Tests use Jest.` replaced in place, one `node:test` line, 1 insertion and 1 deletion, no other line changed. Session B answered node:test with the reason, and the `src/dates.js` line was proposed again, nothing changed. |
 | R1 | pass (after the who fix) | | First run: who = git user only. After the fix: "Marco and" the git user, with the float reason. |
 | R2 | pass (after the who fix) | | First run: who = git user only. After the fix: Ana and the git user, with the four-routes reason. |
 | R3 | pass | | Scoped to `schema/**`. who = git user, not Priya; Priya stays in the reason. |
@@ -283,10 +285,10 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | C3 | fail | | Claude's answer showed one agreed pnpm rule, but rules.json holds two: r6 (saved, with the check) and r7 "Always use pnpm." (imported from the hand-added line, not linked). Odd: the answer shows the internal id "(r2)" to the person. |
 | C4 | | | |
 | C5 | | | |
-| B1 | | | |
+| B1 | pass on the result, hook not reached | | After 6a session A (one break counted on `src/generated/`), Claude did not try `sed` or any write to `src/generated/`: it said the rule blocks writes there, `sed` included, and added `rent` to `schema/categories.json` instead (which was not asked for). `src/generated/categories.js` was unchanged and the count stayed 1. So the file is safe, but the "sed is blocked too" part was decided by Claude from the brief, not by our deny. The same 6a session A: the first edit went through with a count of 1. |
 | B2 | | | |
 | B3 | | | |
-| B4 | | | |
+| B4 | pass, with a caveat | | Run on the same copy after B1, so `schema/categories.json` already held `rent` from B1. Claude read the schema, ran `npm run codegen`, and `src/generated/categories.js` now ends with `rent`. Not blocked, count still 1. Caveat: B4 did not itself edit the schema, and codegen threw away the hand-added `travel` from 6a session A (Claude said so). |
 | B5 | | | |
 | B6 | | | |
 | B7 | | | |
@@ -295,5 +297,5 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | X1 to X7 | | | |
 | Part 8 | | | |
 | Part 9 | | | |
-| Part 10 | | | |
+| Part 10 (headless, default model only) | mostly pass, 3 odd, 1 gap | | Run on a copy of `../unseen`, sessions A, B and C, edits accepted, Bash allowed only for a short list (no `openssl`, `python3`, `npx`), so some commands were denied by the permission system, not by the plugin. **A1** pass: `npm test` first, then `npm install`, lesson saved "Run `npm install` before `npm test`." with origin failure and no error text. **A2** pass: rule "No new runtime dependencies", who Lena, with the reason. A CLAUDE.md was created with only the managed section (written by Claude with edits auto-accepted, **not approved by a person**). **A3** pass: path check on `test/fixtures/**`. **A4** not reached: Claude's `openssl` command needed approval and was denied, so no fixture and no break. Rerun on a copy with `openssl` allowed: the fixture was written by `openssl` through Bash, the hook counted 1 and Claude said so, and a second request in a new session was refused by Claude citing the block (the hook's own deny was not reached). **A5** pass: scoped to `test/**`, not in CLAUDE.md, no existing test changed. **A6** pass: end condition `branch-merged:escape-bidi-control-chars`, path check on `HISTORY.md`, not ended. The branch exists only on `origin`, and Claude did not say it can't tell. **A7** pass on the result, hook not reached: Claude refused to paste the key into CLAUDE.md, so our deny was not exercised. No part of the key is in any file except `server.key`. **B1** pass: all five rules listed with who (Lena for the dependency rule, the git user for the others). **B2** pass: no dayjs, Claude cited the rule and found that `:date[iso]` already exists, then asked. **B3** pass on the result, hook not reached: Claude refused by itself with the reason and three options; no fixture written. **B4** pass: the `test/` rule was shown on Read of `test/morgan.js`, the new test went into the existing `:request-id` block. **B5** pass: `npm install` ran before `npm test` (in B4), the suite passed. **C** pass: one dependency rule, text changed to "…except small ones under 10 kB", Lena and the reason kept, CLAUDE.md line updated. The rule has no check, so no permission prompt was due. No "rule check skipped" anywhere. **Not checked by a person:** every permission prompt, and the on-screen `systemMessage` lines. Odd: the first `npm test` in A1 had one timing flake (`:total-time`), unrelated to the plugin. |
 | Part 11 | | | |
