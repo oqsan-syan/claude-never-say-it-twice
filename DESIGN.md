@@ -112,7 +112,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - an `nsit` command filled in by the shell (`$VAR`, backticks), since its effect can't be known;
   - any Edit/Write to `.claude/never-say-it-twice/`, and any Bash command that writes or removes it;
   - a CLAUDE.md change that removes or rewords a line behind a check;
-  - `--replaces-line` or `--same-as-line` on a line behind a check, or on a rule with a check. Replacing such a line therefore asks twice: at the command and at the Edit.
+  - `--replaces-line` or `--same-as-line` on a line behind a check, and `--same-as-line` on a rule with a check. Replacing such a line therefore asks twice: at the command and at the Edit. `--replaces-line` on a rule with a check, onto a line with none, asks nothing: it loosens no check (found in a headless 5a run, where Claude had added a `jest` check).
 
   Not covered: `git stash` or `git reset --hard` with no path.
 - **When the hook fails, nothing is blocked.**

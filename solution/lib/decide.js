@@ -113,7 +113,7 @@ function nsitLoosening(store, entries, command) {
     if (!words) continue;
     const [sub, ...rest] = words;
     const named = store.find(rest.find((word) => /^r\d+$/.test(word)));
-    const flagged = rest.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until|replaces-line|same-as-line)(=|$)/.test(word));
+    const flagged = rest.some((word) => /^--(reminder-only|reset-count|deny-path|deny-command|until|same-as-line)(=|$)/.test(word));
     if (named?.check && (sub === 'end' || (sub === 'update' && flagged))) return { rule: named };
     const unknownId = (sub === 'end' || sub === 'update') && !rest.some((word) => /^r\d+$/.test(word));
     if (unknownId || (!literal && words.some((word) => /[$`]/.test(word)) && /\$[A-Za-z_({]|`/.test(command.replace(/'[^']*'/g, '')))) {
@@ -121,6 +121,8 @@ function nsitLoosening(store, entries, command) {
     }
     // A CLAUDE.md line behind a check: replacing it or merging into it ends that rule. Looked up
     // here too, as the rule named may only be made by an earlier part of the same command.
+    // --replaces-line on a rule with a check of its own loosens nothing, so it is not in `flagged`
+    // above. --same-as-line is: joining a line onto a checked rule is the person's call.
     for (let i = 0; i < rest.length; i++) {
       const flag = /^--(?:replaces-line|same-as-line)(?:=(.*))?$/.exec(rest[i]);
       const behind = flag && rulesAtLine(store, Number(flag[1] ?? rest[i + 1])).find((r) => r.check);

@@ -274,6 +274,19 @@ test('--replaces-line and --same-as-line on a line behind a check ask the person
   assert.equal(decision(bash(root, `nsit update ${id} --replaces-line ${lineOf(root, 'Jest')}`)), 'allow');
 });
 
+test('--replaces-line from a rule with a check, on a line with none, asks nothing', () => {
+  const root = testProject();
+  nsit(root, 'add', 'We use node:test, not Jest.', '--why', 'Jest was too slow', '--deny-command', '^(npx jest|jest)\\b', '--new');
+  const id = byText(root, 'node:test').id;
+  assert.ok(rule(root, id).check);
+  const n = lineOf(root, 'Jest');
+  assert.equal(decision(bash(root, `nsit update ${id} --replaces-line ${n}`)), 'allow');
+  // Joining a line onto it is still the person's call, and so is its own check.
+  assert.equal(decision(bash(root, `nsit update ${id} --same-as-line ${n}`)), 'ask');
+  // Its own check is still guarded.
+  assert.equal(decision(bash(root, `nsit update ${id} --reminder-only`)), 'ask');
+});
+
 test('merging into a blocking line, once approved, keeps the block and the count', () => {
   const root = testProject();
   const generated = { file_path: path.join(root, 'src', 'generated', 'a.js'), content: 'x' };
