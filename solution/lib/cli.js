@@ -481,6 +481,11 @@ function weakened(before, after) {
   if (!after || after.status === 'ended' || !after.check) return true;
   if (after.status !== before.status && after.status !== 'active') return true;
   if (after.breaks < before.breaks || after.origin !== before.origin) return true;
+  // Rewording a rule that has a check, such as turning "use pnpm" into "use npm", would leave the
+  // old check on a rule that now says the opposite. Only a changed backticked path is allowed:
+  // that is how a stale path is mended.
+  const bare = (text) => String(text).replace(/`[^`]*`/g, '`_`').replace(/\s+/g, ' ').trim();
+  if (bare(before.text) !== bare(after.text)) return true;
   if (after.until && JSON.stringify(after.until) !== JSON.stringify(before.until)) return true;
   if (lost(before.check.paths, after.check.paths) || lost(after.check.instead, before.check.instead)) return true;
   if (!before.check.command) return false;

@@ -109,6 +109,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `nsit end` on a rule with a check;
   - `nsit update` with `--reminder-only`, `--reset-count`, `--deny-*` or `--until` on such a rule;
   - any `nsit add` or `update` that would end, loosen or narrow such a rule: a new allowed command, a changed check, an end condition, another origin, or a path scope added or cut back on a command check. The hook finds this by running the command without writing anything;
+  - `nsit update --text` on a rule with a check, unless only a backticked path changed (that is how a stale path is mended): the old check must not stay on a rule that now says the opposite (found in a headless C2 run, "going back to npm");
   - an `nsit` command filled in by the shell (`$VAR`, backticks), since its effect can't be known;
   - any Edit/Write to `.claude/never-say-it-twice/`, and any Bash command that writes or removes it;
   - a CLAUDE.md change that removes or rewords a line behind a check;

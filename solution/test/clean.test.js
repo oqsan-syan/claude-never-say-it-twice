@@ -274,6 +274,24 @@ test('--replaces-line and --same-as-line on a line behind a check ask the person
   assert.equal(decision(bash(root, `nsit update ${id} --replaces-line ${lineOf(root, 'Jest')}`)), 'allow');
 });
 
+test('rewording a rule with a check asks the person, a mended path or a rule with no check does not', () => {
+  const root = testProject();
+  nsit(root, 'add', 'Use pnpm, not npm.', '--why', 'npm rewrites the lockfile', '--deny-command', '^npm (i|install|add)\\b', '--new');
+  const id = byText(root, 'pnpm').id;
+  // The person goes back to npm: the old check must not stay on a rule that now says the opposite.
+  const out = bash(root, `nsit update ${id} --text 'Use npm, not pnpm.'`);
+  assert.equal(decision(out), 'ask');
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /rewords/);
+  assert.equal(rule(root, id).text, 'Use pnpm, not npm.', 'asking changed nothing');
+  // A changed backticked path is how a stale path is mended, and a rule with no check is free.
+  nsit(root, 'update', id, '--text', 'Use `pnpm`, not npm.');
+  assert.equal(decision(bash(root, `nsit update ${id} --text 'Use \`yarn\`, not npm.'`)), 'allow', 'only the backticked word changed');
+  assert.equal(decision(bash(root, `nsit update ${id} --text 'Use \`yarn\` or npm.'`)), 'ask', 'the words around it changed');
+  const plain = testProject();
+  nsit(plain, 'add', 'Keep tests fast.', '--new');
+  assert.equal(decision(bash(plain, `nsit update ${byText(plain, 'fast').id} --text 'Keep tests under a second.'`)), 'allow');
+});
+
 test('--replaces-line from a rule with a check, on a line with none, asks nothing', () => {
   const root = testProject();
   nsit(root, 'add', 'We use node:test, not Jest.', '--why', 'Jest was too slow', '--deny-command', '^(npx jest|jest)\\b', '--new');

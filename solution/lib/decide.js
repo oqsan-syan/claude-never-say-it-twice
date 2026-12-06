@@ -195,7 +195,7 @@ function needsPerson(store, input, action) {
   if (loosening?.unclear) {
     return `This nsit command is filled in by the shell, so it may end or loosen a rule, such as ${ruleRef(loosening.rule)} Only the person can approve that. Written with the values in single quotes, it is checked properly.${PERSON}`;
   }
-  if (loosening) return `This ends, loosens or narrows ${ruleRef(loosening.rule)} Only the person can approve that.${PERSON}`;
+  if (loosening) return `This ends, loosens, narrows or rewords ${ruleRef(loosening.rule)} Only the person can approve that.${PERSON}`;
 
   return store ? claudeMdChange(store, input, action) : null;
 }
