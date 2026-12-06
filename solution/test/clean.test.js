@@ -292,6 +292,21 @@ test('rewording a rule with a check asks the person, a mended path or a rule wit
   assert.equal(decision(bash(plain, `nsit update ${byText(plain, 'fast').id} --text 'Keep tests under a second.'`)), 'allow');
 });
 
+test('a sentence that says "until branch X is merged" gets that end condition when --until is missing', () => {
+  const root = testProject();
+  const out = nsit(root, 'add', 'Code freeze on src/reports/ until the branch redesign is merged.', '--deny-path', 'src/reports/**', '--path', 'src/reports/**');
+  const saved = byText(root, 'Code freeze');
+  assert.deepEqual(saved.until, { type: 'branch-merged', value: 'redesign' });
+  assert.match(out, /No --until was given, so r\d+ applies until branch redesign is merged/);
+  // An explicit --until is never replaced, and other wordings are left alone.
+  nsit(root, 'add', 'Do not touch HISTORY.md until the branch release is merged.', '--until', 'branch-merged:other', '--new');
+  assert.equal(byText(root, 'HISTORY').until.value, 'other');
+  nsit(root, 'add', 'Hold off on billing until the branch is merged.', '--new');
+  assert.equal(byText(root, 'billing').until, null);
+  nsit(root, 'add', 'Freeze src/api/ until Friday, and ask Ana first.', '--new');
+  assert.equal(byText(root, 'Friday').until, null);
+});
+
 test('--replaces-line from a rule with a check, on a line with none, asks nothing', () => {
   const root = testProject();
   nsit(root, 'add', 'We use node:test, not Jest.', '--why', 'Jest was too slow', '--deny-command', '^(npx jest|jest)\\b', '--new');

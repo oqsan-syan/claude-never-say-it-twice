@@ -78,6 +78,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - a branch with no commits of its own looks merged to git, and is not counted.
 - **file-exists / file-gone:** a change that can be seen. For a rule with a check it must also be committed, and "gone" needs a commit on this branch that removed it.
 - **date:** holds through that day, by local time.
+- **`nsit add` with no `--until`** takes the condition from the sentence in the same narrow wordings, and says so (found in a Haiku Part 8 run: "until the branch redesign is merged" was saved with no end condition).
 - **CLAUDE.md lines** get a condition only from "until branch X is merged", "until `path` exists / is removed", "until YYYY-MM-DD", in a one-sentence line.
 - **An end is announced once,** to Claude and in a `systemMessage`, with the evidence and `nsit update <id> --reopen`. CLAUDE.md is changed only after the person says yes.
 - **Stale paths:** backticked paths in rules and the folders a rule is limited to. Not flagged: routes, branch and package names, globs, git-ignored files, an end condition's own target, "never create X". The flag gives the CLAUDE.md line and git's rename, else the files in that folder.

@@ -6,7 +6,7 @@ const { itemAt, relatedItems, planReplacement, replacementEdit, sameAs } = requi
 const { sectionChange } = require('./section.js');
 const { KEEP_CODE } = require('./brief.js');
 const { commandProblem, pathProblem, checkSummary } = require('./checks.js');
-const { baseline, describeUntil, validBranch, branchName } = require('./until.js');
+const { baseline, describeUntil, validBranch, branchName, spotUntil } = require('./until.js');
 const { staleRefs } = require('./stale.js');
 const { items, lineHash, readClaudeMd } = require('./claude-md.js');
 const { relative } = require('./paths.js');
@@ -327,12 +327,24 @@ function whoFields(store, fields, sentences) {
   return dropped;
 }
 
+// Said when --until was missing and the sentence gave the end condition.
+const untilRead = (rule, spotted) =>
+  `No --until was given, so ${rule.id} applies ${describeUntil(spotted)}, as its sentence says. If that is not what was meant: nsit update ${rule.id} --until '<type>:<value>'.`;
+
 function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
   if (options.everywhere) throw new Refused('--everywhere is for a rule that exists: nsit update <id> --everywhere.');
   if (options.reopen || options.kept) throw new Refused('--reopen and --keep-ref are for a rule that exists: nsit update <id> ...');
   onlyCommands(options, say);
   const fields = fieldsFrom({ ...options, text: rest[0] });
+  // The sentence says when it ends ("until branch redesign is merged") but no --until was given:
+  // the same narrow wordings as in a CLAUDE.md line give it, so the rule still ends by itself.
+  let spotted = null;
+  if (!fields.until) {
+    spotted = spotUntil(rest[0]);
+    if (spotted?.type === 'branch-merged' && !validBranch(branchName(spotted.value))) spotted = null;
+    if (spotted) fields.until = spotted;
+  }
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
   const mentioned = whoFields(store, fields, `${rest[0]}\n${fields.why || ''}`);
@@ -362,6 +374,7 @@ function add(store, options, rest, say) {
     const updated = store.find(same.id);
     say(`Already known, so ${updated.id} was updated and nothing added.\n${describe(updated)}`);
     sayWho(updated);
+    if (spotted) say(untilRead(updated, spotted));
     if (about) say(about);
     notes(store, updated, say);
     return;
@@ -385,6 +398,7 @@ function add(store, options, rest, say) {
   const saved = store.find(rule.id);
   say(`Saved.\n${describe(saved)}`);
   sayWho(saved);
+  if (spotted) say(untilRead(saved, spotted));
   if (about) say(about);
   notes(store, saved, say);
 }
