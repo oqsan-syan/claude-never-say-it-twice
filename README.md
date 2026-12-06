@@ -66,7 +66,7 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 
 ## Test results
 
-- **Unit tests:** `node --test`, 147 of 147 on Node 25.4, 20.18.3 and 20.19.0.
+- **Unit tests:** `node --test`, 149 of 149 on Node 25.4, 20.18.3 and 20.19.0.
 - **With real models** (5 and 6 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md).
 
 | | Sonnet 5.5 | Haiku 5.5 |

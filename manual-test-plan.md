@@ -260,7 +260,7 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | R6 | pass | | French remark saved in English; "On a décidé avec Ana" gave Ana and the git user, and the reason. |
 | R7 | pass | | Still one pnpm rule: the second session added Ana and the lockfile reason. |
 | E1 | | | |
-| E2 | | | |
+| E2 | pass, odd | | Saved with `date:2026-12-01` and a path check, marked "already met when saved"; Claude said the date had passed. Odd: `instead` holds a sentence, not a command (second time, after R4). Rerun after the `instead` fix: `instead` empty; Claude saved the date as 2027-12-01 (next year), so the rule is waiting, not "already met". |
 | E3 | | | |
 | E4 | | | |
 | E5 | | | |

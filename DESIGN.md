@@ -88,7 +88,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - A rule can be checked only if it has a `check`. It can have either or both:
   - `paths`: globs that must not be written. Matched against `tool_input.file_path` of Edit/Write/MultiEdit/NotebookEdit.
   - `command`: a regex that must not run, e.g. `^npm (i|install|add)\b`. Matched from the **start** of each simple command in `tool_input.command` of Bash, so `pnpm add` and `echo "npm install"` don't match.
-  - `instead`: allowed-alternative commands, used in the reason. A command that starts with one is never a break.
+  - `instead`: allowed-alternative commands, used in the reason. A command that starts with one is never a break. Only commands: `nsit` leaves out a sentence ("Leave src/reports/ unchanged.") and says so, keeps the command from "Run `x`.", and splits "pnpm install / pnpm add" into two.
 - **Bash is split** into simple commands, as the shell would: `&&`, `||`, `;`, pipes, `$( )`, backticks, subshells, `bash -c '…'`, `eval`, `xargs`. Leading `VAR=1`, `sudo`, `env` and the like are dropped. Here-document bodies are skipped. `cd` changes the folder for the commands after it.
 - **A Bash command writes a path** when it redirects into it, or when a command that isn't read-only names it anywhere in its words, `node -e` scripts included. `rm`, `mv`, `cp`, `git checkout` and similar also count when they name a folder that holds it, such as `rm -rf src`. Read-only commands (`cat`, `grep`, `ls`, `git diff`, `sed` without `-i`, …) never count. Symlinks are resolved, and on macOS letter case is ignored.
   - Not caught: a path built from pieces at run time, or a script that does the write.
@@ -220,11 +220,12 @@ Decided after step 10's first round. **Built** means the wording or code changed
 - **Built. The block message should ask Claude to tell the person the reason.** In a step 10 run, Haiku's reply to a block named the rule and the alternative but not why, although the block message it got held the reason.
 - **Built. A rule not broken yet must not be called blocked.** Haiku told the person commands "are blocked" right after saving. `nsit` and the session brief now say "not blocked yet".
 - **Built. The stale-line fix is proposed once per session,** not in every reply. Wording in the session-start notice; it comes again in a new session until answered.
-- **Left:** a replaced CLAUDE.md line can give the reason twice ("… because X. Why: X."); alternatives can be saved as one string (`pnpm install / pnpm add`); the default model once said it would use `pnpm run codegen`.
+- **Left:** a replaced CLAUDE.md line can give the reason twice ("… because X. Why: X."); the default model once said it would use `pnpm run codegen`. (Alternatives saved as one string, `pnpm install / pnpm add`, are now split: see "Found in manual testing".)
 
 ## Found in manual testing
 Run by hand in interactive sessions, from `manual-test-plan.md`.
 - **Built. Who is missed when the remark doesn't say "X decided".** R1 ("Marco and I agreed…") and R2 ("Nah, let's not. Ana says…") saved the git user, not Marco or Ana: Claude gave no `--who`. The brief only showed "X decided" and ended with "When in doubt, leave it out". Now the brief gives more patterns, `--who` takes a list and `me`, and the reminder sent with each message names the people it credits. Decided: R2 is saved as Ana and the person, because the person made the call and Ana gave the reason.
+- **Built. `instead` held a sentence, not a command.** R4 saved "follow the .editorconfig settings", E2 "Leave src/reports/ unchanged until December 1st.", so a block would read "The right way, never blocked: `Leave src/reports/ …`". Now the brief says `--instead` is one command and never a sentence, and `nsit` leaves a sentence out and says so. It also keeps the command from "Run `npm run codegen`." and splits "pnpm install / pnpm add". Rules saved before keep what they have.
 
 ## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
 

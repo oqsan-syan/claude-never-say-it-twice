@@ -28,7 +28,8 @@ Options (repeat the ones marked +):
   --deny-path '<glob>' +  these files must not be written
   --deny-command '<regex>'  this Bash command must not run. It matches from the start of
                           each command, and only the forbidden ones: '^npm (i|install|add)\\b'
-  --instead '<command>' + what to run instead (never blocked)
+  --instead '<command>' + a command to run instead (never blocked), one per --instead.
+                          Not a sentence: with no such command, leave it out
   --reminder-only         (update) drop the check: never counted or blocked again
   --reset-count           (update) back to 0 breaks: the next one is a warning again
   --everywhere            (update) drop the paths and keywords: it applies everywhere
@@ -112,6 +113,44 @@ function pathsIn(text) {
   return [...text.matchAll(/`([^`\s]+)`/g)]
     .map((match) => match[1])
     .filter((value) => /\/|\.(js|ts|jsx|tsx|json|md|py|go|rs|rb|java|sql|ya?ml|toml|sh|css|html)$/.test(value));
+}
+
+// --instead is a command to run instead, shown as "The right way, never blocked: `…`". A sentence
+// ("Leave src/reports/ unchanged.", "follow the .editorconfig settings") reads as a broken
+// command there, so it is left out. "Run `npm run codegen`." keeps the command, and
+// "pnpm install / pnpm add" becomes two.
+const PROSE = new Set(['the', 'an', 'not', 'until', 'unless', 'instead', 'unchanged', 'should', 'must', 'never', 'always', 'manually', 'follow', 'leave', 'keep', 'avoid', "don't"]);
+
+function insteadCommands(values) {
+  const kept = [];
+  const dropped = [];
+  for (const value of values) {
+    const ticked = [...value.matchAll(/`([^`]+)`/g)].map((match) => match[1].trim());
+    const parts = ticked.length
+      ? ticked
+      : value
+          .trim()
+          .replace(/^(?:run|use)\s+(?=\S)/i, '')
+          .replace(/(\S)\.$/, '$1')
+          .split(/\s+(?:\/|or)\s+/);
+    for (const part of parts.map((each) => each.trim()).filter(Boolean)) {
+      const words = part.replace(/(["'])(?:(?!\1).)*\1/g, ' ').toLowerCase().split(/\s+/);
+      const sentence = /^\p{Lu}\p{Ll}+\s/u.test(part) || words.some((word) => PROSE.has(word));
+      (sentence ? dropped : kept).push(part);
+    }
+  }
+  return { kept, dropped };
+}
+
+// Keeps only commands in --instead, and says what was left out.
+function onlyCommands(options, say) {
+  if (!options.instead) return;
+  const { kept, dropped } = insteadCommands(options.instead);
+  for (const text of dropped) {
+    say(`--instead '${text}' was left out: it is not a command. --instead is only for a command to run instead, such as 'npm run codegen'; with no such command, give no --instead.`);
+  }
+  if (kept.length) options.instead = [...new Set(kept)];
+  else delete options.instead;
 }
 
 // The fields the options name. Anything not named is left out.
@@ -215,7 +254,7 @@ function notes(store, rule, say, command = 'add') {
   if (JSON.stringify(rule).includes(MARK)) say(`A secret was hidden as ${MARK}. Don't store it anywhere else either.`);
   const sign = command === 'add' ? /`|\/|\b(never|not|don't|no)\b/i : /\b(never|not|don't|no)\b/i;
   if (!rule.check && sign.test(rule.text)) {
-    say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', with --instead '<what to run>'`);
+    say(`It has no check, so it is reminder only and never blocked. If it forbids running a command or writing files, add a check now: nsit update ${rule.id} --deny-command '^<forbidden command>\\b' or --deny-path '<glob>', and --instead '<command to run instead>' if there is one`);
   }
   if (rule.check && !rule.breaks) say(`When you tell the person, don't say it is blocked: ${rule.id} is not blocked yet. The first break goes through with a warning, and it is blocked after that.`);
   // The keep-code sentence comes last, except that text to copy into CLAUDE.md stays after it.
@@ -292,6 +331,7 @@ function add(store, options, rest, say) {
   if (rest.length !== 1) throw new Refused('Give the rule as one quoted sentence: nsit add \'<sentence>\'.');
   if (options.everywhere) throw new Refused('--everywhere is for a rule that exists: nsit update <id> --everywhere.');
   if (options.reopen || options.kept) throw new Refused('--reopen and --keep-ref are for a rule that exists: nsit update <id> ...');
+  onlyCommands(options, say);
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
@@ -352,6 +392,7 @@ function add(store, options, rest, say) {
 function update(store, options, rest, say) {
   const rule = store.find(rest[0]);
   if (!rule || rest.length !== 1) throw new Refused('Give the id of one rule: nsit update <id> ... (see nsit list).');
+  onlyCommands(options, say);
   const fields = fieldsFrom(options);
   whoFields(store, fields);
   guard(fields, fields.text ?? rule.text, rule.check);

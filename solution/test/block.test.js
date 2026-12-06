@@ -207,6 +207,37 @@ test('a command rule blocks only the forbidden commands, in any position', () =>
   }
 });
 
+test('--instead keeps only commands: a sentence is left out and said so, a list becomes several', () => {
+  const insteadOf = (...values) => {
+    const root = testProject();
+    const out = nsit(root, 'add', 'Do not edit src/reports/ until Friday.', '--deny-path', 'src/reports/**', ...values.flatMap((value) => ['--instead', value]));
+    return { instead: byText(root, 'src/reports/').check.instead, out };
+  };
+  for (const sentence of ['Leave src/reports/ unchanged until December 1st.', 'follow the .editorconfig settings', 'Ask Ana first', 'Wait until Friday']) {
+    const { instead, out } = insteadOf(sentence);
+    assert.deepEqual(instead, [], sentence);
+    assert.match(out, /was left out: it is not a command/, sentence);
+    assert.doesNotMatch(out, /The right way, never blocked/, sentence);
+  }
+  assert.deepEqual(insteadOf('pnpm install / pnpm add').instead, ['pnpm install', 'pnpm add']);
+  assert.deepEqual(insteadOf('pnpm install or pnpm add').instead, ['pnpm install', 'pnpm add']);
+  assert.deepEqual(insteadOf('Run `npm run codegen` instead.').instead, ['npm run codegen']);
+  assert.deepEqual(insteadOf('run npm run codegen.').instead, ['npm run codegen']);
+  for (const command of ['npm run codegen', 'pnpm', 'git add .', 'make release', 'git commit -m "keep the old format"', 'R CMD check']) {
+    const { instead, out } = insteadOf(command);
+    assert.deepEqual(instead, [command], command);
+    assert.doesNotMatch(out, /left out/, command);
+  }
+});
+
+test('update --instead with only a sentence changes nothing and asks nothing', () => {
+  const root = testProject();
+  nsit(root, 'add', 'Do not edit src/reports/ until Friday.', '--deny-path', 'src/reports/**', '--instead', 'make report');
+  const out = nsit(root, 'update', byText(root, 'src/reports/').id, '--instead', 'Leave it alone until Friday.');
+  assert.match(out, /was left out: it is not a command/);
+  assert.deepEqual(byText(root, 'src/reports/').check.instead, ['make report']);
+});
+
 test('a failed command that broke a rule still counts', () => {
   const root = testProject();
   nsit(root, 'add', 'Use pnpm, not npm.', '--deny-command', '^npm (i|install|add)\\b');
