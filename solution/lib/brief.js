@@ -26,6 +26,8 @@ How: before you start the task, run it as its own Bash command, with the values 
 - ${KEEP_CODE}
 - Then tell the person in one line what you saved.
 
+When you tell the person about a rule, name it by its words or its line of CLAUDE.md, never by its id (r2): ids are only for nsit.
+
 SECRETS: the value of a password, key or token is never stored anywhere: not in CLAUDE.md, not in .claude/never-say-it-twice/rules.json, not in your memory folder, not in any other file. But a remark that holds one is still saved: keep everything else it says and write [secret] where the value was, in the nsit command too. A secret in a message is never a reason to save nothing. For example, "the deploy token is <value> and expires monthly" is saved as:
   nsit add 'The deploy token is [secret] and expires monthly.'
 

@@ -270,14 +270,34 @@ function settleReplacements(store, lines, present, claimed) {
   return changed;
 }
 
-// Brings the store in line with CLAUDE.md. Returns { added, ended, linked } and saves if anything
-// changed. `linked` are saved rules that a new line turned out to stand for.
+// What a sentence is about. `npm run <script>` is about the script, not the package manager.
+const subject = (text) => topics(text.replace(/`?\b(npm|pnpm|yarn|bun) run [^`\s]*`?/g, ' '));
+
+// The saved rule a new line may say the same as, with no line of its own yet, or undefined.
+// Only Claude, asking the person, decides: "never use pnpm" is about pnpm too.
+function alikeRule(unplaced, text) {
+  const mine = subject(text);
+  let best;
+  let bestShare = 0;
+  for (const rule of unplaced) {
+    const theirs = subject(rule.text);
+    const shared = [...mine].filter((topic) => theirs.has(topic)).length;
+    const share = shared ? shared / Math.min(mine.size, theirs.size) : 0;
+    if (share >= 0.5 && share > bestShare) [best, bestShare] = [rule, share];
+  }
+  return best;
+}
+
+// Brings the store in line with CLAUDE.md. Returns { added, ended, linked, alike } and saves if
+// anything changed. `linked` are saved rules that a new line turned out to stand for. `alike` are
+// new lines that may say the same as a saved rule: [{ rule, saved, number }], for Claude to ask.
 function importClaudeMd(store) {
   const content = readClaudeMd(store.root);
   const added = [];
   const ended = [];
   const linked = [];
-  if (content === null) return { added, ended, linked }; // unreadable: change nothing
+  const alike = [];
+  if (content === null) return { added, ended, linked, alike }; // unreadable: change nothing
   const lines = items(content).map((item) => ({ ...item, line: lineHash(item.text, store.clean) }));
   const present = new Set(lines.map((item) => item.line));
   const claimed = new Set(store.rules.map((rule) => rule.line).filter(Boolean));
@@ -328,9 +348,12 @@ function importClaudeMd(store) {
       line: item.line,
     });
     added.push(rule);
+    // Only a line new since the last import gets here, so the person is asked once.
+    const like = alikeRule(unplaced, item.text);
+    if (like) alike.push({ rule, saved: like, number: item.number });
   }
   if (added.length || ended.length || linked.length || changed) store.save();
-  return { added, ended, linked };
+  return { added, ended, linked, alike };
 }
 
 // For a change to CLAUDE.md: the rules with a check whose line would be gone afterwards.

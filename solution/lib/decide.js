@@ -15,7 +15,7 @@ const { real, matches } = require('./paths.js');
 const { isSingleNsitCommand } = require('./nsit-command.js');
 const { learn } = require('./lessons.js');
 const { settle, describeUntil } = require('./until.js');
-const { endedNotice, personMessage } = require('./notices.js');
+const { endedNotice, alikeNotice, personMessage } = require('./notices.js');
 
 const STORE_DIR = path.dirname(STORE).split(path.sep).join('/');
 
@@ -285,12 +285,14 @@ function after(input) {
 
   // CLAUDE.md changed: bring the rules in line at once, so nothing is there twice.
   if (action.files.some(isClaudeMd) || action.bash.some(changesClaudeMd)) {
-    const { linked } = importClaudeMd(store);
+    const { linked, alike } = importClaudeMd(store);
     if (linked.length) {
       const ids = linked.map((rule) => rule.id).join(', ');
       const change = sectionChange(store.root, store.rules);
       lines.push(`never-say-it-twice: ${ids} is now a line of CLAUDE.md, so it must not be there a second time.${change ? ` ${change}` : ''}`);
     }
+    const ask = alikeNotice(store, alike).replace('In your first reply, whatever the task, ask', 'Now ask');
+    if (ask) lines.push(`never-say-it-twice: ${ask}`);
   }
 
   // A command that failed and now passes, with a step in between: a lesson to save, maybe.

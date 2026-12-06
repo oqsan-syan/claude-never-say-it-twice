@@ -20,8 +20,9 @@ try {
 try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   const store = openStore(input.cwd || process.cwd());
+  let alike = [];
   try {
-    importClaudeMd(store);
+    ({ alike } = importClaudeMd(store));
   } catch {
     // The brief still comes, with what was saved before.
   }
@@ -38,8 +39,8 @@ try {
   } catch {
     // No flags this time.
   }
-  const { endedNotice, openNotice, staleNotice, personMessage } = require('../lib/notices.js');
-  say(sessionBrief(store, [endedNotice(store, ended), openNotice(open), staleNotice(stale)]), personMessage(ended, stale));
+  const { endedNotice, openNotice, staleNotice, alikeNotice, personMessage } = require('../lib/notices.js');
+  say(sessionBrief(store, [endedNotice(store, ended), openNotice(open), staleNotice(stale), alikeNotice(store, alike)]), personMessage(ended, stale));
 } catch (error) {
   // A broken store is worth telling; its message never quotes the file.
   const problem = /rules\.json/.test(error.message) ? `\n\nTell the person: ${error.message}` : '';

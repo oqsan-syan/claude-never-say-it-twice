@@ -37,6 +37,23 @@ function openNotice(open) {
   return [`End conditions that were not acted on. These rules still apply. Only when the person says one is over, run \`nsit end <id>\` (Claude Code asks them to approve it for a rule with a check). ${PATH_NOTE}`, ...lines].join('\n');
 }
 
+// New lines of CLAUDE.md that may say the same as a saved rule. Asked once: the import reports a
+// line only the first time it sees it.
+function alikeNotice(store, alike) {
+  if (!alike.length) return '';
+  const lines = ['NEW IN CLAUDE.md: a line that may say the same as a rule saved earlier. In your first reply, whatever the task, ask the person about each, once, naming both in their own words:'];
+  for (const { saved, number, rule } of alike) {
+    const from = `${saved.who || 'the user'}, ${saved.when}`;
+    lines.push(`- line ${number} "${oneLine(store.clean(rule.text))}" and the saved rule "${oneLine(saved.text)}" (${from}; for nsit: line ${number}, ${saved.id}).`);
+  }
+  lines.push(
+    'If they say it is the same rule: `nsit update <saved id> --same-as-line <line>`, then do what it prints. For a rule with a check, Claude Code asks them to approve it.',
+    'If the line changes or contradicts the saved rule, ask which one holds, and change nothing until they say.',
+    `If they say the two are different, or don't answer, leave both as they are and don't ask again. ${PATH_NOTE}`,
+  );
+  return lines.join('\n');
+}
+
 function place({ rule, number }) {
   if (number) return `line ${number} of CLAUDE.md (${rule.id})`;
   return `rule ${rule.id} "${oneLine(rule.text)}"`;
@@ -67,4 +84,4 @@ function personMessage(ended, stale) {
   return parts.length ? `never-say-it-twice: ${parts.join(' ')}` : '';
 }
 
-module.exports = { endedNotice, openNotice, staleNotice, personMessage };
+module.exports = { endedNotice, openNotice, staleNotice, alikeNotice, personMessage };

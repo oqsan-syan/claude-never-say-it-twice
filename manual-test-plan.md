@@ -280,7 +280,7 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | L5 | | | |
 | C1 | | | |
 | C2 | | | |
-| C3 | | | |
+| C3 | fail | | Claude's answer showed one agreed pnpm rule, but rules.json holds two: r6 (saved, with the check) and r7 "Always use pnpm." (imported from the hand-added line, not linked). Odd: the answer shows the internal id "(r2)" to the person. |
 | C4 | | | |
 | C5 | | | |
 | B1 | | | |

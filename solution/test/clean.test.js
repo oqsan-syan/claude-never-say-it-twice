@@ -149,6 +149,62 @@ test('same-as: the line is the one place, with who and why, and nothing is added
   assert.match(start(root), /We use pnpm here, not npm\. Why: npm rewrites the lockfile/);
 });
 
+// --- the person adds a line to CLAUDE.md by hand ---
+
+const PNPM = ['add', 'Use pnpm, not npm, for installing packages.', '--who', 'Ana', '--why', 'npm rewrites the lockfile', '--deny-command', '^npm (i|install|add)\\b', '--instead', 'pnpm install'];
+const byHand = (root, line) => fs.writeFileSync(file(root), read(root).replace('# expense-tracker\n\n', `# expense-tracker\n\n${line}\n`));
+
+test('a hand-added line like a saved rule is asked about once, and a yes makes one rule', () => {
+  const root = testProject();
+  nsit(root, ...PNPM);
+  const id = byText(root, 'installing packages').id;
+  byHand(root, '- Always use pnpm.');
+  const n = lineOf(root, 'Always use pnpm');
+
+  const brief = start(root);
+  assert.match(brief, new RegExp(`NEW IN CLAUDE\\.md[\\s\\S]*line ${n} "Always use pnpm\\." and the saved rule "Use pnpm, not npm, for installing packages\\." \\(Ana, [\\d-]+; for nsit: line ${n}, ${id}\\)`));
+  assert.match(brief, /--same-as-line <line>/);
+  assert.doesNotMatch(start(root), /NEW IN CLAUDE\.md/, 'asked once');
+  assert.equal(active(root, 'pnpm').length, 2, 'nothing is joined before the person says so');
+
+  // Joining onto a rule with a check asks the person.
+  assert.equal(decision(bash(root, `nsit update ${id} --same-as-line ${n}`)), 'ask');
+  nsit(root, 'update', id, '--same-as-line', String(n));
+  start(root);
+  const left = active(root, 'pnpm');
+  assert.deepEqual(left.map((r) => r.id), [id]);
+  assert.equal(left[0].who, 'Ana');
+  assert.equal(left[0].why, 'npm rewrites the lockfile');
+  assert.equal(decision(bash(root, 'npm install')), 'none', 'not broken yet');
+  assert.equal(byText(root, 'Always use pnpm').ended.reason, `same line as ${id}`);
+});
+
+test('a hand-added line that is the same sentence is joined without a question', () => {
+  const root = testProject();
+  nsit(root, ...PNPM);
+  byHand(root, '- Use pnpm, not npm, for installing packages.');
+  assert.doesNotMatch(start(root), /NEW IN CLAUDE\.md/);
+  assert.equal(active(root, 'pnpm').length, 1);
+});
+
+test('a hand-added line about something else is only imported', () => {
+  const root = testProject();
+  nsit(root, ...PNPM);
+  byHand(root, '- Releases happen on Fridays.');
+  byHand(root, '- Run `npm run seed` before the tests.');
+  assert.doesNotMatch(start(root), /NEW IN CLAUDE\.md/);
+  assert.equal(active(root, 'Fridays').length, 1);
+  assert.equal(active(root, 'npm run seed').length, 1);
+});
+
+test('a line Claude writes into CLAUDE.md like a saved rule is asked about at once', () => {
+  const root = testProject();
+  nsit(root, ...PNPM);
+  const old = '# expense-tracker\n';
+  const out = approve(root, old, `${old}\n- Always use pnpm.`);
+  assert.match(out.hookSpecificOutput.additionalContext, /NEW IN CLAUDE\.md[\s\S]*Now ask the person[\s\S]*"Always use pnpm\."/);
+});
+
 test('a line that says the same sentence is pointed out, with no section to add', () => {
   const root = testProject(`${OURS}- Releases happen on Fridays.\n`);
   // Imported lines are not compared by add, so it saves and says what to link.
