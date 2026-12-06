@@ -10,6 +10,7 @@ const { baseline, describeUntil, validBranch, branchName } = require('./until.js
 const { staleRefs } = require('./stale.js');
 const { items, lineHash, readClaudeMd } = require('./claude-md.js');
 const { relative } = require('./paths.js');
+const { resolveWho } = require('./who.js');
 
 const HELP = `nsit: the rules agreed in this project
 
@@ -277,16 +278,14 @@ function section(store, say) {
   if (change) say(change);
 }
 
-// A person the sentence only says to go to ("ask Ana") is not who decided the rule. "Approval
-// from Ana" is not listed: there Ana did decide.
-const GO_TO = '(?:ask|tell|ping|e-?mail|message|contact|notify|check(?:ing)? with|talk(?:ing)? to|confirm(?:ing)? with|asking|telling|pinging|e-?mailing|messaging|contacting|notifying)';
-
-// True when every mention of the name follows one of those words. English only.
-function onlyMentioned(name, sentences) {
-  const word = `(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`;
-  const all = sentences.match(new RegExp(word, 'giu'));
-  const goTo = sentences.match(new RegExp(`\\b${GO_TO}\\s+${word}`, 'giu'));
-  return Boolean(all && goTo && all.length === goTo.length);
+// --who as it is saved: "me" becomes the git user. A name the sentence only says to go to
+// ("ask Ana") is dropped in nsit add only: `nsit update --who` is a correction, taken as given.
+function whoFields(store, fields, sentences) {
+  if (fields.who === undefined) return [];
+  const { who, dropped } = resolveWho(fields.who, () => gitUser(store.root), sentences);
+  if (who) fields.who = who;
+  else delete fields.who;
+  return dropped;
 }
 
 function add(store, options, rest, say) {
@@ -296,14 +295,12 @@ function add(store, options, rest, say) {
   const fields = fieldsFrom({ ...options, text: rest[0] });
   const refs = [...new Set([...(fields.refs || []), ...pathsIn(rest[0])])];
   guard(fields, rest[0]);
-  // Dropped here only: `nsit update --who` is a correction, and is taken as given.
-  const given = fields.who?.trim();
-  const mentioned = given && onlyMentioned(given, `${rest[0]}\n${fields.why || ''}`) ? given : null;
-  if (mentioned) delete fields.who;
+  const mentioned = whoFields(store, fields, `${rest[0]}\n${fields.why || ''}`);
   const sayWho = (rule) => {
-    if (!mentioned) return;
-    const name = store.clean(mentioned);
-    say(`--who '${name}' was left out: the sentence only says to go to them. This rule is from ${rule.who || 'the user'}. If ${name} did decide or say it: nsit update ${rule.id} --who '${name}'`);
+    for (const given of mentioned) {
+      const name = store.clean(given);
+      say(`--who '${name}' was left out: the sentence only says to go to them. This rule is from ${rule.who || 'the user'}. If ${name} did decide or say it: nsit update ${rule.id} --who '${name}'`);
+    }
   };
   const candidate = cleanRule({ ...fields, refs }, store.clean);
   if (!saysSomething(candidate.text)) throw new Refused('Not saved: nothing is left to remember once the secret is hidden.');
@@ -341,7 +338,7 @@ function add(store, options, rest, say) {
     return;
   }
 
-  const rule = store.add({ ...fields, refs, who: fields.who?.trim() || gitUser(store.root), when: today() });
+  const rule = store.add({ ...fields, refs, who: fields.who || gitUser(store.root), when: today() });
   if (named) placeRule(store, rule, named);
   const about = startUntil(store, rule);
   store.save();
@@ -356,6 +353,7 @@ function update(store, options, rest, say) {
   const rule = store.find(rest[0]);
   if (!rule || rest.length !== 1) throw new Refused('Give the id of one rule: nsit update <id> ... (see nsit list).');
   const fields = fieldsFrom(options);
+  whoFields(store, fields);
   guard(fields, fields.text ?? rule.text, rule.check);
   if (options.reminderOnly) {
     if (fields.check) throw new Refused('--reminder-only drops the check: give no --deny-path, --deny-command or --instead with it.');

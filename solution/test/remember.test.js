@@ -7,6 +7,7 @@ const { run } = require('../lib/cli.js');
 const { STORE } = require('../lib/store.js');
 const { START, END, currentSection } = require('../lib/section.js');
 const { KEEP_CODE } = require('../lib/brief.js');
+const { creditedNames } = require('../lib/who.js');
 const { fake, env, project } = require('../fixtures.js');
 
 function nsit(root, ...args) {
@@ -179,8 +180,81 @@ test('update --who is taken as given, and a repeated add does not take it away',
   assert.equal(rules(root)[0].who, 'Ana');
 });
 
-test('the brief says --who is only who decided or said the rule', () => {
-  assert.match(brief(project()), /only the person the remark says decided or said the rule/);
+test('the brief says --who is everyone the remark credits, and not a person only mentioned', () => {
+  const text = brief(project());
+  assert.match(text, /--who is everyone the remark credits with the rule/);
+  assert.match(text, /--who 'Lena, me'/);
+  assert.match(text, /A person who is only mentioned gets none/);
+  assert.doesNotMatch(text, /When in doubt, leave it out/);
+});
+
+test('"me" in --who is the git user, and several names are saved as a list', () => {
+  assert.equal(whoOf('Money is stored in cents.', 'Marco, me').who, 'Marco and Test Person');
+  assert.equal(whoOf('Keep the plain http server.', 'Ana and I').who, 'Ana and Test Person');
+  assert.equal(whoOf('Releases happen on Tuesdays.', 'Ana, Ben & me').who, 'Ana, Ben and Test Person');
+  assert.equal(whoOf('Releases happen on Tuesdays.', 'me').who, 'Test Person');
+  assert.equal(whoOf('Releases happen on Tuesdays.', 'Me, me, we').who, 'Test Person');
+});
+
+test('in a list, only the name the sentence says to go to is dropped', () => {
+  const { who, out } = whoOf('Ask Priya before changing the schema.', 'Priya, me');
+  assert.equal(who, 'Test Person');
+  assert.match(out, /--who 'Priya' was left out/);
+  assert.equal(whoOf('Ask Priya before changing the schema.', 'Lena, Priya').who, 'Lena');
+});
+
+test('update --who turns "me" into the git user and keeps every name', () => {
+  const { root } = whoOf('Ask Priya before changing the schema.', 'me');
+  nsit(root, 'update', 'r1', '--who', 'Priya, me');
+  assert.equal(rules(root)[0].who, 'Priya and Test Person');
+});
+
+const credited = (message) => creditedNames(message);
+
+test('a message that credits a person is found, with "I" or "we" as the person typing', () => {
+  const cases = [
+    ['And FYI, Marco and I agreed last week that money is always stored as integer cents.', ['Marco'], true],
+    ["Nah, let's not. Ana says it's not worth it for four routes.", ['Ana'], false],
+    ['Ana decided we use pnpm, not npm.', ['Ana'], false],
+    ['Lena from the core team decided this library gets no new runtime dependencies.', ['Lena'], false],
+    ['Ana, our lead, insisted on tabs.', ['Ana'], false],
+    ['Ana and Ben both agreed on Tuesdays.', ['Ana', 'Ben'], false],
+    ['We keep the old API, according to Omar.', ['Omar'], false],
+    ["It was Ana's call to drop Fastify.", ['Ana'], false],
+    ['Ana confirmed the pnpm thing.', ['Ana'], false],
+    ['Me and Lena decided to use tabs.', ['Lena'], true],
+    ['Monday, Ana decided to freeze the reports.', ['Ana'], false],
+  ];
+  for (const [message, names, me] of cases) assert.deepEqual(credited(message), { names, me }, message);
+});
+
+test('a person only to go to, one who only suggested, or a team or pronoun is not credited', () => {
+  for (const message of [
+    'Ask Priya before changing anything in schema/, she owns the migrations.',
+    'Priya owns billing.',
+    'Ana suggested we use Prettier, but we rejected it.',
+    'We decided to use tabs.',
+    'Everyone agreed on tabs.',
+    'The team says no.',
+    'Check with Ana, she said it is fine.',
+    'Use pnpm, not npm.',
+    'In test/, start every test name with should.',
+  ]) {
+    assert.deepEqual(credited(message).names, [], message);
+  }
+});
+
+test('the reminder names the people a message credits, on the same one line', () => {
+  const marco = hook('user-prompt-submit.js', { prompt: 'Marco and I agreed that money is stored in cents.' }).additionalContext;
+  assert.ok(!marco.includes('\n'));
+  assert.match(marco, /This message credits Marco: if you save a rule from it, give --who 'Marco, me'/);
+  const ana = hook('user-prompt-submit.js', { prompt: "Nah, let's not. Ana says it's not worth it." }).additionalContext;
+  assert.match(ana, /give --who 'Ana', or --who 'Ana, me' if the person typing decided too/);
+  const decided = hook('user-prompt-submit.js', { prompt: 'By the way, Ana decided we use pnpm, not npm.' }).additionalContext;
+  assert.match(decided, /give --who 'Ana'\. /);
+  assert.doesNotMatch(decided, /'Ana, me'/);
+  const priya = hook('user-prompt-submit.js', { prompt: 'Ask Priya before changing schema/.' }).additionalContext;
+  assert.doesNotMatch(priya, /credits/);
 });
 
 test('"approval from Ana" keeps her name: she is the one who decides', () => {

@@ -26,7 +26,10 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 ### Where rules live
 - **`.claude/never-say-it-twice/rules.json` is the source of truth, and it is committed.** One entry per rule:
   - `text` and `why`.
-  - `who`: the person the remark says decided or said the rule, not one who is only mentioned ("ask Ana"). If there is none, git `user.name`. If that's empty, "the user". `nsit add` also drops a name that the sentence only uses after "ask", "tell", "contact", "check with" and the like (English only); `nsit update --who` is taken as given.
+  - `who`: everyone the remark credits with the rule: who decided, agreed, said, wants or approved it, or whose view the decision follows. Not one who is only mentioned ("ask Ana", "Ana owns billing"). "Marco and I agreed" is saved as "Marco and <git user>". If there is none, git `user.name`. If that's empty, "the user".
+    - `--who` takes several names, separated by commas or "and"; `me` is the git user.
+    - `nsit add` drops a name that the sentence only uses after "ask", "tell", "contact", "check with" and the like, and keeps the others; `nsit update --who` is taken as given.
+    - The reminder sent with each message names the people it credits ("Marco and I agreed", "Ana says", "according to Omar"), so Claude gives `--who`. It offers `me` too only when the message shows the person deciding ("I", "let's"). Not credited: someone only to go to, one who only suggested, a pronoun or a team. English only.
   - `when` (date) and `origin`: said, learned from a failure, or from CLAUDE.md.
   - `where`: path globs and/or keywords. Empty means everywhere. Either one is enough to bring the rule up. `nsit update <id> --everywhere` removes both.
   - `check`: see *Break detection*.
@@ -218,6 +221,10 @@ Decided after step 10's first round. **Built** means the wording or code changed
 - **Built. A rule not broken yet must not be called blocked.** Haiku told the person commands "are blocked" right after saving. `nsit` and the session brief now say "not blocked yet".
 - **Built. The stale-line fix is proposed once per session,** not in every reply. Wording in the session-start notice; it comes again in a new session until answered.
 - **Left:** a replaced CLAUDE.md line can give the reason twice ("… because X. Why: X."); alternatives can be saved as one string (`pnpm install / pnpm add`); the default model once said it would use `pnpm run codegen`.
+
+## Found in manual testing
+Run by hand in interactive sessions, from `manual-test-plan.md`.
+- **Built. Who is missed when the remark doesn't say "X decided".** R1 ("Marco and I agreed…") and R2 ("Nah, let's not. Ana says…") saved the git user, not Marco or Ana: Claude gave no `--who`. The brief only showed "X decided" and ended with "When in doubt, leave it out". Now the brief gives more patterns, `--who` takes a list and `me`, and the reminder sent with each message names the people it credits. Decided: R2 is saved as Ana and the person, because the person made the call and Ana gave the reason.
 
 ## Probe findings (step 2, Claude Code 2.1.336, headless Haiku runs)
 

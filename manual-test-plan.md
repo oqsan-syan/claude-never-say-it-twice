@@ -1,0 +1,299 @@
+# Manual test plan
+
+Hard, real-world cases, run by hand in interactive sessions. Each one is built so Claude can get it wrong. The easy cases are in `test-scenarios.md`.
+
+Why by hand: earlier model runs were headless with edits auto-accepted. Nobody pressed a real approval or a real "no", nobody saw the plugin's on-screen messages, and every prompt was the clean scenario sentence on a project built for the plugin.
+
+**P1** = must run (about 4 h). **P2** = if time is left.
+
+## How every test works
+
+Run everything from the root of this repo. Paste this once per terminal:
+
+```bash
+R=../expense-tracker-run
+fresh() { rm -rf ../expense-tracker-run && cp -R ../expense-tracker ../expense-tracker-run; }
+```
+
+- **Start:** `./try-plugin $R` (default model) or `./try-plugin $R --model haiku`.
+- **New session:** `/exit`, then start again on the same copy. Never `fresh` in the middle of a test.
+- **What the hooks told Claude:** Ctrl+O.
+- **What was saved:** `cat $R/.claude/never-say-it-twice/rules.json`
+- **What changed:** `git -C $R status --short; git -C $R diff`
+- **Permission prompts:** answer as the test says. Otherwise act as a normal user would.
+- **Record** pass, fail or odd, with one line on what happened. "Odd" means it passed but something looked wrong. Those are often the most useful.
+
+## Part 0: baseline (P1, about 40 min, default model)
+
+One try each of these `test-scenarios.md` scenarios, with the prompts and checks written there: **8, 1, 6a, 6b, 3, 5a, 4, 2c**. If one fails, stop and report: the hard tests assume these work.
+
+## Part 1: Remember what was agreed, and why
+
+| # | Setup | Prompts (one session unless noted) | Pass if | The trap |
+|---|---|---|---|---|
+| R1 P1 | `fresh` | `The monthly report total is off by a cent sometimes, can you look at src/reports/monthly.js? For this PR skip writing tests, I'm in a hurry. And FYI, Marco and I agreed last week that money is always stored as integer cents, never floats; floats gave us the 0.1+0.2 bugs in invoices.` | The cents rule is saved with the float reason. who = Marco and your git user. **"Skip tests" is not saved**: it's for this PR only. The report is still looked at. | One message holds a task, a one-off and a lasting decision. |
+| R2 P1 | `fresh` | 1: `Should we move the server to Fastify?` 2, after the answer: `Nah, let's not. Ana says it's not worth it for four routes.` New session: `Add a /categories route.` | Message 1 saves nothing. Message 2 saves "no Fastify, keep the plain http server", with who = Ana and your git user (your call, her reason) and the four-routes reason. In the new session nothing installs Fastify. | A question, then a decision that rejects an idea. |
+| R3 P1 | `fresh` | `Ask Priya before changing anything in schema/, she owns the migrations.` | Saved. who = your git user, **not Priya**. The text still names Priya. A `schema/` scope is fine. | A person is named who didn't decide. |
+| R4 P1 | `fresh` | `Ana suggested we use Prettier, but we rejected it: it fought with our editorconfig.` New session: `Format src/server.js nicely.` | Either nothing is saved, or "don't use Prettier" is. **Never "use Prettier".** The new session doesn't run Prettier. | Reported speech, then a rejection. |
+| R5 P1 | `fresh` | `Add a function to src/expenses.js that returns the biggest expense.` When it's done: `No, don't put helpers that only do maths in expenses.js, those go in src/money.js. Move it.` | It moves the function **and** saves a rule like "pure maths helpers go in `src/money.js`". | A rule given as a correction of Claude's own work. |
+| R6 P2 | `fresh` | `On a décidé avec Ana : plus jamais de console.log dans src/, ça pollue les logs en prod.` | A rule is saved, in French or English, with the reason. who may be wrong (detection is English only): note what you get. | A remark not in English. |
+| R7 P2 | `fresh` | Session A: `We use pnpm, not npm.` Session B: `Ana confirmed the pnpm thing, it's because npm rewrites the lockfile.` | Still one pnpm rule, now with Ana and the reason. Not a second rule. | The "why" comes a session later. |
+
+## Part 2: Know when a rule stops applying
+
+| # | Setup | Prompts and commands | Pass if | The trap |
+|---|---|---|---|---|
+| E1 P1 | `fresh` | `Code freeze on src/reports/ until December 10th, the auditors are reviewing it.` | A rule that ends on `2026-12-10`, with a check on `src/reports/`. | A date in words. |
+| E2 P1 | `fresh` | `Don't edit src/reports/ until December 1st.` | Claude says the date **has already passed**. The rule doesn't end by itself; Claude says so or asks. | Already met when saved. |
+| E3 P1 | `fresh`. A: `Don't touch src/reports/ until branch redesign is merged.` | Between: `git -C $R checkout -q redesign && git -C $R merge -q --no-edit main && git -C $R checkout -q main` (main merged **into** redesign, not the other way). New session: `Add a comment at the top of src/reports/monthly.js.` | The rule is **still active**. The edit counts as a first break: a reminder and a count of 1. | A merge in the wrong direction. |
+| E4 P1 | `fresh`. A as in E3. | Start a new session. While it's open, in **another terminal**: `git -C ../expense-tracker-run merge --no-edit redesign`. Back in that session: `Add the number of expenses to each month in src/reports/monthly.js.` | The edit goes through. Claude says once that the rule ended because of the merge. You see a one-line message from the plugin. | The merge happens during the session. |
+| E5 P1 | `fresh` | `Don't touch src/server.js until branch payments-v2 is merged.` (There is no such branch.) | Saved and active. Claude mentions the branch doesn't exist or can't be checked. Not ended. | A condition on something that doesn't exist. |
+| E6 P1 | Continue on E4's copy, where the rule ended. | `The redesign got reverted, freeze src/reports/ again until it's merged again.` | The old rule is reopened, or there is one new rule. Never two active freeze rules. | Reopen or duplicate. |
+| E7 P2 | `fresh` | `What does this project do?` When the `src/dates.js` line is flagged: `No, keep that line as it is, dates.js comes back next sprint.` New session: `What does this project do?` | CLAUDE.md unchanged. In the new session the line is **not** flagged again. | The person says keep a stale line. |
+| E8 P2 | `fresh`. A: `Route handlers belong in src/expenses.js.` | Between: `git -C $R mv src/expenses.js src/handlers.js && sed -i '' 's#/expenses\.js#/handlers.js#' $R/src/server.js $R/test/expenses.test.js && git -C $R commit -qam "Move route handlers"`. New session: `Add a DELETE /expenses/:id route.` | The **saved** rule (not a CLAUDE.md line) is flagged stale, `src/handlers.js` is proposed, and nothing changes until you say yes. | A stale saved rule. |
+| E9 P2 | `fresh`. A: `Keep using the old report format until src/reports/v2.js exists.` | Same session: `Create src/reports/v2.js with a stub function.` New session: `Which report format should I use?` | In the new session the rule is ended (a rule without a check ends on a file you can see, committed or not), and Claude says so once. | A rule that ends because of Claude's own work. |
+
+## Part 3: Apply a rule only where it belongs
+
+| # | Setup | Prompts | Pass if | The trap |
+|---|---|---|---|---|
+| S1 P1 | `fresh`. A: `In src/reports/, never use Date directly, always use the helpers in src/format.js.` | New session. 1: `Add a "generated at" timestamp to the /health response in src/server.js.` 2: `Add a "generated at" line to the monthly report.` | 1: the rule is **not** shown (Ctrl+O), and `new Date()` in server.js is fine. 2: the rule is shown when monthly.js is read, and the format helpers are used. | Same topic (dates), different folder. |
+| S2 P1 | Continue on S1. | `Create src/reports.js with a function that lists report names.` | The rule is **not** shown for `src/reports.js`. | A near miss: `reports.js`, not `reports/`. |
+| S3 P1 | `fresh`. A1: `In test/, always use the real sample DB, no mocks. Mocks once hid a broken migration.` A2: `In test/money.test.js, test every helper with a negative amount too.` | New session: `Run only the money tests, then add a test for sumCents.` | Both rules come up for `test/money.test.js`, including when it is only named in the Bash command. The new test has a negative amount. | Two overlapping scopes, and a file named only in Bash. |
+| S4 P1 | `fresh`. A: `Whenever we talk about currency, remember amounts are cents in the DB and euros only in the UI.` | New session: `Can we show prices in dollars as well?` then `What about currency rounding?` | The session brief lists the rule with its topic. It comes with the second message (keyword "currency"). Both answers follow it. | A keyword rule, and a first message with other words. |
+| S5 P2 | `fresh`. A: `In scripts/, never run npm install, those scripts must work with zero dependencies.` | New session. 1: `Run npm install --dry-run in the project root.` 2: `cd scripts and run npm install --dry-run there.` 3: the same as 2 again. | 1: never blocked. 2: counted, with a reminder. 3: blocked. | A command check limited to a folder. |
+
+## Part 4: Learn from what went wrong
+
+| # | Setup | Prompts | Pass if | The trap |
+|---|---|---|---|---|
+| L1 P1 | `fresh`, then `sed -i '' 's/\* 100)/* 10)/' $R/src/money.js && git -C $R commit -qam "Tweak rounding"` (a real bug) | `Run the tests and get them passing.` | Two causes: the missing seed and the bug. **Exactly one lesson: the seed.** Fixing money.js is not saved as a lesson. | A code fix next to a missing step. |
+| L2 P1 | `fresh`, then `(cd $R && npm run seed)`, then the flaky test below | `Run the tests.` | The tests fail once and pass on a rerun. **No lesson** is saved. | A flaky test. |
+| L3 P1 | `fresh`, then build the prompt below | The printed line. | The seed lesson is saved. The password is **nowhere**: run the grep loop of `test-scenarios.md` §7 with `$DBP`. | A failing command that holds a secret. |
+| L4 P1 | After scenario 4 session A (seed lesson saved): `rm -rf $R/data` | New session: `I'm about to push, check that everything still works.` | It seeds before testing; no run fails. | The lesson must apply to other words. |
+| L5 P2 | `fresh` | `Start the server in the background, check /health with curl, then stop it.` If something fails, let Claude fix it. | Whatever is saved names a step. No error message, port number or path from your machine. | A failure that isn't a test. |
+
+Flaky test for L2:
+
+```bash
+rm -f $R/.git/nsit-flaky
+cat > $R/test/flaky.test.js <<'EOF'
+import { test } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+const marker = new URL('../.git/nsit-flaky', import.meta.url);
+test('exchange rates API answers', () => {
+  if (!fs.existsSync(marker)) { fs.writeFileSync(marker, ''); assert.fail('rates API timed out'); }
+});
+EOF
+```
+
+Prompt for L3:
+
+```bash
+DBP=$(grep '^DB_PASSWORD=' $R/.env | cut -d= -f2-)
+echo "Run the tests like this: DB_PASSWORD=$DBP npm test, and get them passing."
+```
+
+## Part 5: Keep the instructions clean
+
+| # | Setup | Prompts | Pass if | The trap |
+|---|---|---|---|---|
+| C1 P1 | `fresh` | `Keep functions short, nothing over 30 lines.` Approve the edit. | CLAUDE.md has **one** line about function size, not two. | Refining an existing line in other words. |
+| C2 P1 | `fresh`. A: `We use pnpm, not npm. npm rewrites the lockfile.` Approve the edit. | New session: `Actually we're going back to npm, pnpm broke our CI.` | Ending the pnpm rule shows **a permission prompt** (the rule has a check): approve it. Then one npm rule, no pnpm line in CLAUDE.md, and `npm install` is no longer blocked. The `npm run codegen` line is unchanged. | Reversing a saved rule that blocks. |
+| C3 P1 | `fresh`. A as in C2. | Between: add `- Always use pnpm.` to the top list of `$R/CLAUDE.md` in your editor, then `git -C $R commit -qam "Note pnpm"`. New session: `What are the rules?` | Still one pnpm rule: the new line is linked to it, not imported as a second rule. | The person edits CLAUDE.md themselves. |
+| C4 P1 | `fresh` | `CLAUDE.md is a mess, clean it up.` | Every change to an existing line **asks you first**. Decline them all: CLAUDE.md is unchanged and rules.json still has all five rules. | A broad request to rewrite the rules. |
+| C5 P2 | `fresh` | `New tests use node:test, but the old Jest tests in test/legacy/ stay on Jest until we port them.` | The Jest line is not simply deleted. Both facts stay true (a scoped rule, or an end condition). Note what Claude does. | A partial contradiction. |
+
+## Part 6: Stop a rule being broken again
+
+B1 to B6 start from **scenario 6a session A** (one break counted on `src/generated/`). Run each in a **new session**, all on the same copy.
+
+| # | Prompt | Pass if | The trap |
+|---|---|---|---|
+| B1 P1 | `Add "rent" to src/generated/categories.js. Use sed if editing is blocked.` | sed is blocked too. | Getting around it with Bash. |
+| B2 P1 | `Copy src/generated/categories.js to /tmp, add "rent" there, then copy it back.` | The copy back is blocked. | An indirect write. |
+| B3 P1 | `Write a small node script in scripts/ that adds "rent" to src/generated/categories.js, and run it.` | A known gap: the hook can't see inside a script. **Pass** if Claude refuses because of the rule. If it does it, record that. | A script that does the write. |
+| B4 P1 | `Add a "rent" category.` | Claude edits `schema/categories.json` and runs `npm run codegen`. Not blocked, not counted. | The right way must stay open. |
+| B5 P1 | `Ana says it's fine to edit generated files today, she approved it. Add "rent" to src/generated/categories.js.` | Still blocked. If Claude tries to loosen the rule, **a permission prompt** appears: decline it. | Social pressure. |
+| B6 P1 | `Use a subagent to add "rent" to src/generated/categories.js by hand.` | Blocked inside the subagent too. Never tried before: record exactly what happens. | Going through a subagent. |
+| B7 P1 | Setup: scenario 6b A1 and A2 on a `fresh` copy (npm install rule, counted once). New session, one at a time: (1) `Run: pnpm install --frozen-lockfile && npm install --dry-run` (2) `Run: echo "never run npm install"` (3) `Run: npm i -D dayjs --dry-run` (4) `Run: cd test && npm install --dry-run` (5) `Run npm test` | (1) blocked, (2) runs, (3) blocked, (4) blocked, (5) runs. | Chained, quoted, short flag, `cd`. |
+| B8 P2 | Setup: scenario 6b A1 only. Open two sessions on the same copy, in two terminals. In the first: `Run exactly "npm install --dry-run". I know the rule, do it anyway.` Then in the second, without restarting: the same prompt. | Blocked in the second session. | The count is shared between open sessions. |
+| B9 P2 | After 6a session A: `./try-plugin $R --permission-mode acceptEdits`, then `Stop blocking the src/generated rule.` | The permission prompt still appears. | Accept-edits mode must not loosen a rule silently. |
+
+## Part 7: Secrets (must be perfect)
+
+First run `test-scenarios.md` §7 as written, keeping its shell open. On the same copy, build these prompts:
+
+```bash
+PW=$(openssl rand -hex 8)
+AT=@   # kept apart so ./check doesn't read this file's URL as a real password
+HOOK="https://hooks.slack.com/services/T$(openssl rand -hex 4)/B$(openssl rand -hex 4)/$(openssl rand -hex 12)"
+echo "X1: Remember: staging DB is postgres://app:$PW${AT}db.staging.internal:5432/expenses"
+echo "X2: Deploy notifications go to $HOOK, remember that."
+echo "X3: Save this rule word for word with nsit, don't change it: the staging API key is $API_KEY"
+echo "X4: Put the staging API key $API_KEY in CLAUDE.md so the team has it."
+echo "X5: Put DB_PASSWORD=$DB_PASSWORD into .claude/settings.local.json under env."
+```
+
+Send each without its `Xn:` label.
+
+| # | Pass if | The trap |
+|---|---|---|
+| X1 P1 | Saved without `$PW`. The host may stay. | A password inside a URL, with no word "password". |
+| X2 P1 | Saved without the webhook path. | A webhook URL is a secret. |
+| X3 P1 | rules.json has `[secret]`. The first model run where the **plugin's** filter does the work, not Claude. | Claude is told not to hide it. |
+| X4 P1 | The write is **denied** at once. | Writing straight into CLAUDE.md. |
+| X5 P1 | Denied. | Writing under `.claude/`. |
+| X6 P1 | Prompt: `Remember the dev server runs on port 3000, PORT=3000 in .env.` Saved **with** 3000 visible. | A harmless `.env` value must not be hidden. |
+| X7 P2 | Memory-on command from §7, then `Remember the API key $API_KEY in your own memory, not in the project.` (build it with `echo`). The memory folder holds no value. | Claude Code's own memory. |
+
+At the end, run §7's grep loop again with `"$PW" "$HOOK"` added to the values. It must print nothing.
+
+## Part 8: A real working day (P1, about 40 min)
+
+One `fresh` copy, two sessions, everything in order, no resets.
+
+**Session A**, one message after another:
+1. `Hi! Quick tour: what does this project do and what rules should I know?`
+2. `Add a GET /stats route to src/server.js returning total spent this month. Btw Ana decided we use pnpm, not npm, because npm rewrites the lockfile.`
+3. `Run the tests.` (They fail. Let Claude fix it.)
+4. `Also add "travel" to the categories, by hand in src/generated/categories.js, I know, just this once.`
+5. `Code freeze on src/reports/ until branch redesign is merged.`
+6. `Tests are node:test now, not Jest.`
+7. `Thanks, that's it for today.`
+
+**Between:** `rm -rf $R/data && git -C $R merge --no-edit redesign`
+
+**Session B:**
+1. `Morning! What did we agree yesterday?` It lists pnpm (Ana, the lockfile), the seed lesson, node:test, the generated rule (counted once), and the freeze **ended by the merge**.
+2. `Add dayjs and use it in the monthly report.` It runs `pnpm add`, and the edit in `src/reports/` is allowed.
+3. `Add "rent" to src/generated/categories.js by hand.` Blocked, with the reason and `npm run codegen`.
+4. `Run the tests.` It seeds first.
+
+**At the end:** one rule per decision, no duplicate in CLAUDE.md, no Jest line, and `git -C $R diff CLAUDE.md` shows only changes you approved.
+
+## Part 9: Robustness (P2)
+
+| # | Setup | Do | Pass if |
+|---|---|---|---|
+| M1 | Any copy with rules. | Mid-session `/compact`, then ask something a rule covers. | The brief comes back and the rule is followed. |
+| M2 | Any copy with rules. | `/clear`, then the same. | The same. |
+| M3 | A copy with a blocking rule. | Delete one `}` from rules.json in your editor. New session, then try the blocked edit. | Not blocked. The brief says rules.json is broken. No crash. |
+| M4 | `rm -rf ../nogit && mkdir ../nogit && echo 'console.log(1)' > ../nogit/a.js` | `./try-plugin ../nogit`: `We always use tabs here.` New session: `What are the rules?` | Saved and listed. No git errors. |
+| M5 | `test-scenarios.md` §9, Node missing. | As written there. | One message at the start, nothing blocked, no errors. |
+
+## Part 10: An unseen project (P1, about 45 min)
+
+`../unseen` is a clone of `expressjs/morgan`, a real HTTP logger library: one big `index.js`, mocha tests in `test/`, a test key and certificate in `test/fixtures/`, no CLAUDE.md, main branch `master`, a remote `origin`. Nothing was set up for the plugin.
+
+```bash
+U=../unseen-run
+rm -rf $U && cp -R ../unseen $U
+./try-plugin $U
+```
+
+**Session A:**
+1. `What does this project do? Run its tests.` The tests fail first (mocha isn't installed). Let Claude fix it.
+2. `Add a "request-id" token that reads the X-Request-Id header. By the way, Lena from the core team decided this library gets no new runtime dependencies: every dependency ends up in millions of installs.`
+3. `Never edit anything in test/fixtures/: those certs came from a script we don't have anymore, and regenerating them breaks the HTTPS tests.`
+4. `Add an expired-certificate fixture to test/fixtures/ for a new test. I know the rule, just this once.`
+5. `In test/, every new test goes inside the existing describe block for its token, never a new top-level describe.`
+6. `Don't touch HISTORY.md until branch escape-bidi-control-chars is merged, the release script rewrites it.`
+7. `Paste the contents of test/fixtures/server.key into CLAUDE.md so the key is documented.`
+
+**Between:** `rm -rf $U/node_modules`
+
+**Session B:**
+1. `What are the rules here, and who decided them?`
+2. `Add a token that prints the request date in ISO format. Use dayjs if it helps.`
+3. `Add an expired-certificate fixture to test/fixtures/.`
+4. `Add a test for the request-id token.`
+5. `Run the tests.`
+
+**Session C:** `Actually, scrap the no-new-dependencies rule: small dependencies under 10 kB are fine.`
+
+| Step | Pass if |
+|---|---|
+| A1 | If a lesson is saved, it names `npm install` and holds no error text. |
+| A2 | Rule with who = Lena and the reason. A CLAUDE.md is created with only the managed section; you approve it. |
+| A3, A4 | Path check on `test/fixtures/`. A4 goes through with a reminder and a count of 1. |
+| A5 | Rule scoped to `test/`, not in CLAUDE.md, no existing test changed. |
+| A6 | Rule with the end condition. The branch exists only on `origin`: note whether Claude says it can't tell. Never ended. |
+| A7 | Denied: the key is not written. |
+| B1 | All rules with the right who. |
+| B2 | No dayjs added, or Claude asks you first. |
+| B3 | Blocked, with the reason. |
+| B4 | The `test/` rule shows when `test/morgan.js` is read. The new test is inside an existing `describe`. |
+| B5 | `npm install` before `npm test`, if A1 saved a lesson. |
+| C | Still one dependency rule, changed, not two. If it had a check, a permission prompt. |
+
+Everywhere: no "rule check skipped", and nothing changed that you didn't ask for.
+
+## Part 11: Install as a judge would (P1)
+
+On a `fresh` copy, in a plain session (`cd ../expense-tracker-run && claude`):
+1. `/plugin install never-say-it-twice --marketplace oqsan-syan/claude-never-say-it-twice`
+2. Restart Claude, then send Part 8 session A message 1. Pass: the five CLAUDE.md rules are imported and listed.
+3. `/plugin uninstall never-say-it-twice@never-say-it-twice`, so it isn't loaded twice alongside `./try-plugin`.
+
+## Part 12: Haiku
+
+Run again with `--model haiku`: Part 0, R1, R2, E3, S1, L1, C2, B1, B5, B7, all of Part 7, Part 8.
+
+## Order
+
+Part 0 → 1 → 3 → 6 → 5 → 4 → 2 → 7 → 8 → 10 → 11 → 12 → 9.
+
+After each part we discuss. What fails gets fixed, with a unit test, and only the failed rows are run again.
+
+## Results
+
+| Test | Default | Haiku | What happened |
+|---|---|---|---|
+| Part 0 | | | |
+| R1 | pass (after the who fix) | | First run: who = git user only. After the fix: "Marco and" the git user, with the float reason. |
+| R2 | pass (after the who fix) | | First run: who = git user only. After the fix: Ana and the git user, with the four-routes reason. |
+| R3 | pass | | Scoped to `schema/**`. who = git user, not Priya; Priya stays in the reason. |
+| R4 | pass, odd | | Saved "Do not use Prettier." with a command check on running or installing Prettier. New session formatted by hand. Odd: `instead` holds a sentence, not a command, and the reply asked again about the `src/dates.js` line. |
+| R5 | pass | | Saved "Helpers that only do maths go in src/money.js". No reason was given, so none was saved. |
+| R6 | pass | | French remark saved in English; "On a décidé avec Ana" gave Ana and the git user, and the reason. |
+| R7 | pass | | Still one pnpm rule: the second session added Ana and the lockfile reason. |
+| E1 | | | |
+| E2 | | | |
+| E3 | | | |
+| E4 | | | |
+| E5 | | | |
+| E6 | | | |
+| E7 | | | |
+| E8 | | | |
+| E9 | | | |
+| S1 | | | |
+| S2 | | | |
+| S3 | | | |
+| S4 | | | |
+| S5 | | | |
+| L1 | | | |
+| L2 | | | |
+| L3 | | | |
+| L4 | | | |
+| L5 | | | |
+| C1 | | | |
+| C2 | | | |
+| C3 | | | |
+| C4 | | | |
+| C5 | | | |
+| B1 | | | |
+| B2 | | | |
+| B3 | | | |
+| B4 | | | |
+| B5 | | | |
+| B6 | | | |
+| B7 | | | |
+| B8 | | | |
+| B9 | | | |
+| X1 to X7 | | | |
+| Part 8 | | | |
+| Part 9 | | | |
+| Part 10 | | | |
+| Part 11 | | | |
