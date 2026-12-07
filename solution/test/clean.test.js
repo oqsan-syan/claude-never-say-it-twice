@@ -256,7 +256,7 @@ test('--replaces-line and --same-as-line on a line behind a check ask the person
   ]) {
     const out = bash(root, command);
     assert.equal(decision(out), 'ask', command);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Only the person can approve|only the person|Only the person/i, command);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Only the person can approve|Approve only if you want that/, command);
   }
   // Asking about it changed nothing.
   assert.equal(rule(root, behind.id).status, 'active');
@@ -281,7 +281,7 @@ test('rewording a rule with a check asks the person, a mended path or a rule wit
   // The person goes back to npm: the old check must not stay on a rule that now says the opposite.
   const out = bash(root, `nsit update ${id} --text 'Use npm, not pnpm.'`);
   assert.equal(decision(out), 'ask');
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /rewords/);
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /change rule/);
   assert.equal(rule(root, id).text, 'Use pnpm, not npm.', 'asking changed nothing');
   // A changed backticked path is how a stale path is mended, and a rule with no check is free.
   nsit(root, 'update', id, '--text', 'Use `pnpm`, not npm.');

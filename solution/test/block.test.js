@@ -347,6 +347,23 @@ test('a rule clearly against pnpm or yarn may block that tool; npm test and othe
 
 // --- undoing a block: only with the person's approval ---
 
+test('the prompt for loosening a rule is short, plain, for the person, with who, when and why', () => {
+  const root = testProject();
+  nsit(root, 'add', 'Use pnpm, not npm.', '--who', 'Ana', '--why', 'npm rewrites the lockfile', '--deny-command', '^npm (i|install|add)\\b', '--new');
+  const rule = byText(root, 'Use pnpm, not npm.');
+  const reason = pre(root, ...bash(`nsit end ${rule.id}`)).hookSpecificOutput.permissionDecisionReason;
+  assert.equal(
+    reason,
+    `never-say-it-twice: This would end or change rule ${rule.id}, "Use pnpm, not npm." (Ana, ${rule.when}; why: npm rewrites the lockfile). ` +
+      'Forbidden: running a command that starts with `npm i`, `npm install` or `npm add`. This rule blocks nothing else. Approve only if you want that.',
+  );
+  assert.doesNotMatch(reason, /the person|PATH|ask you again|in the person's words/);
+  // Values filled in by the shell: said plainly too.
+  const unclear = pre(root, ...bash(`ID=${rule.id}; nsit end "$ID"`)).hookSpecificOutput.permissionDecisionReason;
+  assert.match(unclear, /^never-say-it-twice: This nsit command gets its values from the shell, so it may end or change rule .*Approve only if you want that\.$/);
+  assert.doesNotMatch(unclear, /the person|PATH|ask you again/);
+});
+
 test('ending or loosening a rule with a check asks the person; other nsit calls run without asking', () => {
   const root = testProject();
   nsit(root, 'add', 'Releases happen on Tuesdays.');
@@ -355,7 +372,7 @@ test('ending or loosening a rule with a check asks the person; other nsit calls 
   for (const command of [`nsit end ${checked}`, `nsit update ${checked} --reminder-only`, `nsit update ${checked} --reset-count`, `nsit update ${checked} --deny-path 'x/'`, `nsit end ${checked} && echo ok`]) {
     const out = pre(root, ...bash(command));
     assert.equal(decision(out), 'ask', command);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Only the person can approve/);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /Approve only if you want that/);
   }
   for (const command of [`nsit end ${plain}`, `nsit update ${checked} --why 'it is generated'`, "nsit add 'Use dayjs.'", 'nsit list']) {
     assert.equal(decision(pre(root, ...bash(command))), 'allow', command);

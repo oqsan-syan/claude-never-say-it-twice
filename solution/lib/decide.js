@@ -31,6 +31,14 @@ function ruleRef(rule) {
   return `rule ${rule.id}, in the person's words: "${oneLine(rule.text)}" (${source(rule)}).${why}${check}`;
 }
 
+// A rule as the person sees it in a prompt: id, words, who, when and why, then what it blocks.
+function promptRef(rule) {
+  const who = rule.origin === 'claude-md' ? `from CLAUDE.md${rule.who ? `, ${rule.who}, ${rule.when}` : ''}` : `${rule.who || 'the user'}, ${rule.when}`;
+  const why = rule.why ? `; why: ${oneLine(rule.why).replace(/\.$/, '')}` : '';
+  const check = rule.check ? ` ${checkSummary(rule.check, rule.where.paths)}` : '';
+  return `rule ${rule.id}, "${oneLine(rule.text)}" (${who}${why}).${check}`;
+}
+
 // If the person can't approve (a run with no one to ask), Claude must not send them to a terminal.
 const PERSON = ' If this is not approved, do not tell the person to do it themselves (nsit is not on their PATH): they can ask you again and approve it at the prompt.';
 
@@ -193,9 +201,9 @@ function needsPerson(store, input, action) {
   }
   const loosening = store && nsitLoosening(store, action.bash, String(input.tool_input?.command || ''));
   if (loosening?.unclear) {
-    return `This nsit command is filled in by the shell, so it may end or loosen a rule, such as ${ruleRef(loosening.rule)} Only the person can approve that. Written with the values in single quotes, it is checked properly.${PERSON}`;
+    return `This nsit command gets its values from the shell, so it may end or change ${promptRef(loosening.rule)} Approve only if you want that.`;
   }
-  if (loosening) return `This ends, loosens, narrows or rewords ${ruleRef(loosening.rule)} Only the person can approve that.${PERSON}`;
+  if (loosening) return `This would end or change ${promptRef(loosening.rule)} Approve only if you want that.`;
 
   return store ? claudeMdChange(store, input, action) : null;
 }
