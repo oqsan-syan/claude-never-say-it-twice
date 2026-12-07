@@ -74,7 +74,7 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 
 ## Test results
 
-- **Unit tests:** `node --test`, 170 of 170 on Node 25.4, 20.18.3 and 20.19.0.
+- **Unit tests:** `node --test`, 176 of 176 on Node 25.4, 20.18.3 and 20.19.0.
 - **With real models** (5 to 7 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md) and the harder cases in [manual-test-plan.md](manual-test-plan.md).
 
 | | Sonnet 5.5 | Haiku 5.5 |
@@ -86,9 +86,15 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 - **Accepted by hand:** in the first round two Sonnet checks failed and were then loosened. One saved a second, correct rule (a lesson from a failed test run). One named the outdated lines by number instead of the missing files.
 - **Haiku's two first-round failures** (it renamed existing tests when only told a rule, and after a block it did not say why) passed in the two later tries. A separate check of the renaming still saw it in 1 of 3.
 - **Harder cases** (a merge in the wrong direction or during a session, scope near misses, flaky tests, a renamed file) found three gaps on 7 December. They were fixed and those three cases rerun. Most of these cases were run on Sonnet only, once.
-- **The code changed during these runs,** so not every result is from the final version.
+- **The code changed during these runs,** so not every result is from the final version. After the last fixes, a small rerun on Sonnet (secrets, a command block, loosening a rule, a rule ending on a merge) passed all four.
 - **Secrets runs:** Claude wrote `[secret]` itself every time it saved, so the plugin's own filter is tested by unit tests and direct calls. Its block on writing a password into `.claude/` did fire.
-- **Not checked by hand:** most approval prompts, and the messages shown when a rule ends or a line goes stale.
+- **By hand** (7 December, interactive, default model, Part 13 of [manual-test-plan.md](manual-test-plan.md)): all 8 steps passed. They cover installing it as a judge does, saving a rule and its CLAUDE.md edit, a first break and then a block, loosening a rule only with your approval, a "never" line already in CLAUDE.md, Claude not quietly undoing a block, a rule ending during a session, and a line added to CLAUDE.md by hand. The loosening prompt and the "rule has ended" message were reworded afterwards (below); the new wording is checked by unit tests, not by hand.
+- **Found by the person** (7 December, in Part 13 and in their own words on another project): five problems, all fixed with unit tests:
+  - "Use npm, not pnpm" (and the same for yarn, also written "dont", "don’t" or "never run") could not get a block: the check was refused as too broad because it also matched `pnpm add`.
+  - "No new deps" could not get a block on adding a package, for the same reason. A plain `npm install` or `pnpm install` is still never blocked by such a rule.
+  - The permission prompt for loosening a rule was long and written to Claude. It now says which rule, who said it and when, why, and what it blocks.
+  - "r6 has ended" did not say which rule. It now quotes the rule's words.
+  - Four secret shapes were saved in full: a key with a note in brackets ("API key (staging): …"), `curl -u user:…`, mysql's `--password …` and `-p…`, and "password …" without "is".
 
 Three tries or fewer are too few to give a pass rate.
 
@@ -99,7 +105,8 @@ Three tries or fewer are too few to give a pass rate.
 - **Only rules with a command or file check are blocked.** Others, such as "keep functions small", and lessons from failures are reminders.
 - **A block can be got around** by a script that does the write, a path built while running, or a flag before the subcommand (`npm --prefix x install`). `git stash` and `git reset --hard` can undo rule changes unasked.
 - **If a hook fails, nothing is blocked.** You see "rule check skipped".
-- **The secret filter is not complete.** A short, ordinary-looking password that is not in `.env` and has no word like "password" near it gets through.
+- **The secret filter is not complete.** A short, ordinary-looking password that is not in `.env` and has no word like "password" near it gets through. After "password" with no "is", a plain word is hidden only when it ends the clause ("password tulip.", not "password tulip works"). It also hides too much at times ("Password: see the wiki" hides "see").
+- **A broader block for a rule against a tool or new dependencies is read from the wording.** It needs plain words such as "not pnpm", "never use yarn" or "no new deps"; other phrasings get the narrower check or none.
 - **Only the project's top `CLAUDE.md`** is imported.
 - **Duplicates are found by matching words,** so a very differently worded line can slip through.
 - **A merge on the remote that you never fetched** is not seen.
