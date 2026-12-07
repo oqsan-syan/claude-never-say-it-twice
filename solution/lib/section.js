@@ -2,6 +2,7 @@
 // Claude makes the change with its own tools, so the person approves it.
 const fs = require('node:fs');
 const path = require('node:path');
+const { describeUntil } = require('./until.js');
 
 const START = '<!-- never-say-it-twice:start -->';
 const END = '<!-- never-say-it-twice:end -->';
@@ -13,12 +14,17 @@ const isScoped = (rule) => rule.where.paths.length > 0 || rule.where.keywords.le
 
 const oneLine = (text) => text.replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim();
 
+// Does the rule's own sentence already give the reason? Then it is not written twice
+// ("… because Jest was too slow. Why: Jest was too slow.").
+const words = (text) => text.toLowerCase().replace(/[^a-z0-9:]+/g, ' ').trim();
+const saysAlready = (text, why) => words(why).length > 0 && ` ${words(text)} `.includes(` ${words(why)} `);
+
 // A rule on one line, with the reason, who said it and when.
 function ruleLine(rule) {
   const parts = [`- ${oneLine(rule.text)}`];
-  if (rule.why) parts.push(`Why: ${oneLine(rule.why).replace(/\.$/, '')}.`);
+  if (rule.why && !saysAlready(rule.text, rule.why)) parts.push(`Why: ${oneLine(rule.why).replace(/\.$/, '')}.`);
   parts.push(`(${oneLine(rule.who) || 'the user'}, ${rule.when})`);
-  if (rule.until) parts.push(`Until: ${rule.until.type} ${rule.until.value}.`);
+  if (rule.until) parts.push(`Holds ${describeUntil(rule.until)}.`);
   return parts.join(' ');
 }
 

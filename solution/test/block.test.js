@@ -181,6 +181,41 @@ test('a blocked path cannot be written through Bash either', () => {
   assert.equal(attempt(root, ['Write', { file_path: path.join(root, 'src/generated/other.js'), content: 'x' }]).blocked, true);
 });
 
+test('a copy writes only its destination: copying out of a blocked path is a read', () => {
+  const root = testProject();
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  const reads = [
+    'cp src/generated/categories.js /tmp/categories.js',
+    'cp -r src/generated /tmp/gen-backup',
+    'rsync -a src/generated/ /tmp/gen/',
+    'ln -s src/generated/categories.js cats.js',
+    'rsync -t src/generated/categories.js /tmp/', // on rsync, -t keeps file times
+    'scp src/generated/categories.js host:/tmp/',
+  ];
+  for (const command of reads) assert.equal(attempt(root, bash(command)).blocked, false, command);
+  const writes = [
+    'cp /tmp/categories.js src/generated/categories.js',
+    'cp -t src/generated /tmp/categories.js',
+    'cp src/generated/categories.js src/generated/copy.js',
+    'rsync -a /tmp/gen/ src/generated/',
+    'ln -sf /tmp/x src/generated/categories.js',
+    'mv src/generated/categories.js /tmp/', // a move removes its source
+    'rsync -t a.js src/generated/', // -t is not a target folder on rsync
+    'rsync -avt a.js src/generated/',
+    'cp -rt src/generated a.js b.js', // -t inside a cluster
+    'cp -t src/generated -r a.js',
+    'cp --target-directory=src/generated a.js',
+    'ln -st src/generated ../a.js',
+    'rsync --remove-source-files src/generated/categories.js /tmp/', // removes its sources, like mv
+    'rsync -a --remove-source-files src/generated/ /tmp/gen/',
+    'rsync a.js src/generated/ --exclude x', // an option after a file name: can't tell the destination
+    'cp src/generated/categories.js', // one file name: can't tell
+    'install -d src/generated/sub /tmp/x', // install -d creates every folder it names
+  ];
+  for (const command of writes) assert.equal(attempt(root, bash(command)).blocked, true, command);
+  assert.equal(byText(root, 'src/generated/').breaks, 1, 'the reads were not counted');
+});
+
 test('symlinks and letter case do not get around a path rule', () => {
   const root = testProject();
   attempt(root, edit(root, 'src/generated/categories.js'));

@@ -137,7 +137,7 @@ function nsitLoosening(store, entries, command) {
 const isClaudeMd = (rel) => !rel.includes('/') && matches(rel, 'CLAUDE.md'); // the project's own
 
 // Does a simple command name CLAUDE.md as something it writes, removes or may change?
-const changesClaudeMd = (entry) => entry.writes.some(isClaudeMd) || (!entry.readOnly && entry.name !== 'nsit' && entry.args.some(isClaudeMd));
+const changesClaudeMd = (entry) => entry.writes.some(isClaudeMd) || (!entry.readOnly && entry.name !== 'nsit' && entry.targets.some(isClaudeMd));
 
 // CLAUDE.md before and after a file tool ran, with plain line ends.
 function claudeMdAfter(input, file) {

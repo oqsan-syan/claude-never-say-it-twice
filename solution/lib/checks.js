@@ -60,6 +60,35 @@ const GIT_READ = new Set(
 );
 const DESTRUCTIVE = new Set('rm rmdir unlink mv cp rsync git find chmod chown sed perl prettier eslint biome tar unzip ln trash shred'.split(' '));
 const WRITES = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
+// Commands that only read their sources and write their destination, the last file named:
+// `cp src/generated/x /tmp/x` reads the protected file and writes nothing there.
+const COPIES = new Set(['cp', 'rsync', 'ln', 'scp']);
+// Options that name the destination folder (cp -t, ln -t, also inside a cluster such as -rt).
+// On rsync and scp, -t means something else.
+const TARGET_OPTION = /^(-[A-Za-z]*t|--target-directory)/;
+// Options that remove the sources: then the sources are written too, as with mv.
+const REMOVES_SOURCES = /^--remove-(source|sent)-files$/;
+
+// The destination of a copy, or null when it can't be told for sure: then every path the
+// command names counts as written, as for any other command.
+function destinationOf(base, args) {
+  const operands = [];
+  let ended = false;
+  for (const arg of args) {
+    if (!ended && arg === '--') {
+      ended = true;
+      continue;
+    }
+    if (!ended && arg.startsWith('-') && arg !== '-') {
+      if (operands.length) return null; // an option after a file name may take that name as its value
+      if ((base === 'cp' || base === 'ln') && TARGET_OPTION.test(arg)) return null;
+      if (base === 'rsync' && REMOVES_SOURCES.test(arg.split('=')[0])) return null;
+      continue;
+    }
+    operands.push(arg);
+  }
+  return operands.length >= 2 ? operands.slice(-1) : null;
+}
 
 function isReadOnly(words) {
   const [name, ...args] = words;
@@ -146,6 +175,9 @@ function analyseBash(command, cwd, root) {
       writes: simple.redirects.filter((r) => WRITES.has(r.op)).flatMap((r) => candidates([r.target], here, root)),
       args: base === 'nsit' ? [] : candidates(args, here, root, DESTRUCTIVE.has(base)),
     };
+    // What the command may write: every path it names, or for a copy only its destination.
+    const destination = COPIES.has(base) ? destinationOf(base, args) : null;
+    entry.targets = destination ? candidates(destination, here, root, true) : entry.args;
     if (entry.destructive && !entry.readOnly && base === 'git') {
       entry.destructive = /\b(checkout|restore|clean|reset|rm|mv|stash|switch)\b/.test(args.join(' '));
     }
@@ -166,8 +198,8 @@ function analyseBash(command, cwd, root) {
 function touches(entry, pattern) {
   if (entry.writes.some((rel) => matches(rel, pattern))) return true;
   if (entry.readOnly || entry.name === 'nsit') return false;
-  if (entry.args.some((rel) => matches(rel, pattern))) return true;
-  return entry.destructive && entry.args.some((rel) => holds(rel, pattern));
+  if (entry.targets.some((rel) => matches(rel, pattern))) return true;
+  return entry.destructive && entry.targets.some((rel) => holds(rel, pattern));
 }
 
 const WRITE_TOOLS = { Edit: 'file_path', Write: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };

@@ -121,3 +121,26 @@ test('the CLAUDE.md section says where the rules for certain files are kept', ()
   assert.match(section[2], /Rules for certain files or topics are kept in `\.claude\/never-say-it-twice\/rules\.json`/);
   assert.match(section[3], /^- Use pnpm, not npm\. Why: npm rewrites the lockfile\./);
 });
+
+test('a reason the rule already says is not written twice in CLAUDE.md', () => {
+  const root = project();
+  nsit(root, 'add', 'Tests use node:test, because Jest was too slow with ES modules.', '--why', 'Jest was too slow with ES modules.');
+  nsit(root, 'add', 'Use pnpm, not npm.', '--why', 'npm rewrites the lockfile');
+  const section = renderSection(openStore(root).rules);
+  assert.match(section, /- Tests use node:test, because Jest was too slow with ES modules\. \(Test Person, /);
+  assert.match(section, /- Use pnpm, not npm\. Why: npm rewrites the lockfile\. \(Test Person, /);
+  assert.equal(file(root).rules[0].why, 'Jest was too slow with ES modules.', 'the reason itself is still kept');
+});
+
+test('a rule with an end condition says plainly that it ends by itself', () => {
+  const root = project();
+  const out = nsit(root, 'add', 'Leave `src/reports/` alone until 2099-01-01.', '--deny-path', 'src/reports/**', '--until', 'date:2099-01-01');
+  assert.match(out, /ENDS BY ITSELF: r1 holds until 2099-01-01 is over, then it ends by itself\..*Tell the person this: they need to do nothing more\./s);
+  assert.match(out, /ends by itself: until 2099-01-01 is over/);
+  assert.doesNotMatch(out, /until: date/);
+  assert.match(renderSection(openStore(root).rules), /\(Test Person, \d{4}-\d{2}-\d{2}\) Holds until 2099-01-01 is over\./);
+
+  const past = nsit(root, 'add', 'Freeze `src/server.js` until 2020-01-01.', '--deny-path', 'src/server.js', '--until', 'date:2020-01-01');
+  assert.match(past, /ALREADY MET/);
+  assert.doesNotMatch(past, /ENDS BY ITSELF/);
+});

@@ -227,7 +227,7 @@ function startUntil(store, rule) {
     return `ALREADY MET: "${what}" is true right now (${now.why}), so ${rule.id} is never ended by itself: it applies until it is ended. Tell the person, and check the name or date with them. If it really is over: nsit end ${rule.id}`;
   }
   if (now.met === 'unknown') return `Note for the person: it can't be told yet whether "${what}" is met (${now.why}). ${rule.id} applies until it can.`;
-  return '';
+  return `ENDS BY ITSELF: ${rule.id} holds ${what}, then it ends by itself. The plugin checks this from git and the files at every session start and before each action the rule covers, and says so when it ends. Tell the person this: they need to do nothing more.`;
 }
 
 function describe(rule) {
@@ -236,7 +236,11 @@ function describe(rule) {
   lines.push(rule.origin === 'claude-md' ? `    from: CLAUDE.md${rule.who ? `, written by ${rule.who} on ${rule.when}` : ''}` : `    from: ${rule.who || 'the user'}, ${rule.when}, ${rule.origin}`);
   const where = [...rule.where.paths, ...rule.where.keywords];
   if (where.length) lines.push(`    applies to: ${where.join(', ')}`);
-  if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}${rule.untilSeen?.state === 'met' ? ' (already met when saved: never ended by itself)' : ''}`);
+  if (rule.until) {
+    lines.push(rule.untilSeen?.state === 'met'
+      ? `    ${describeUntil(rule.until)} (already met when saved: never ended by itself)`
+      : `    ends by itself: ${describeUntil(rule.until)}`);
+  }
   if (rule.check) {
     const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}: blocked from now on` : 'not broken yet, so NOT blocked yet: the first break goes through with a warning, and only later ones are blocked';
     lines.push(`    check: ${checkSummary(rule.check, rule.where.paths)} (${state})`);
