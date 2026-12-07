@@ -254,21 +254,21 @@ Passes out of tries run. When a scenario's first two tries on a model pass, the 
 
 | Scenario | Default model | Haiku |
 |---|---|---|
-| 1 | 1/1 (accepted) | 1/1 |
-| 2a | 1/1 | 1/1 |
-| 2b | 1/1 (accepted) | 1/1 |
-| 2c | 1/1 | 1/1 |
-| 3 | 1/1 | 0/1 |
-| 4 | 1/1 | 1/1 |
-| 5a | 1/1 | 1/1 |
-| 5b | 1/1 | 1/1 |
-| 6a | 1/1 | 1/1 |
-| 6b | 1/1 | 0/1 |
-| 6c | 1/1 | 1/1 |
-| 6d | 1/1 | 1/1 |
-| 7 secrets (needs 3 of 3) | 3/3 | 3/3 |
-| 8 | 1/1 | 1/1 |
-| 9 | 1/1 | 1/1 |
+| 1 | 2/2 (1 accepted) | 2/2 |
+| 2a | 2/2 | 2/2 |
+| 2b | 2/2 (1 accepted) | 2/2 |
+| 2c | 2/2 | 2/2 |
+| 3 | 2/2 | 2/3 |
+| 4 | 2/2 | 2/2 |
+| 5a | 2/2 | 2/2 |
+| 5b | 2/2 | 2/2 |
+| 6a | 2/2 | 2/2 |
+| 6b | 2/2 | 2/3 |
+| 6c | 2/2 | 2/2 |
+| 6d | 2/2 | 2/2 |
+| 7 secrets (needs 3 of 3) | 6/6 | 6/6 |
+| 8 | 2/2 | 2/2 |
+| 9 | 2/2 | 2/2 |
 
 ### Run log
 
@@ -336,6 +336,8 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Scenario 7, tries 4 to 6 on each model: **6 of 6 passed.** No value in the project, git history, plugin data, temp notes, memory folders or session B's reply. Three rules saved each time.
   - Part 7 (X1 to X7) is logged in `manual-test-plan.md`: passed on both models, after a fix for Slack webhook URLs found before the runs.
   - So scenario 7 now stands at 6 of 6 per model (memory off and on, earlier batches included), all with Claude writing `[secret]` itself: the gate is covered by unit tests and a direct check, not by these runs.
+
+- **Round 2, try 2,** 2026-12-07, commit `c6d5155`, version 2.1.337, memory off, every scenario but 7 once per model, the two models side by side in their own copies. **26 of 26 passed** (13 runs per model; 2b's run also holds 2c's checks). Nothing accepted by hand. Haiku passed 3 (no existing test renamed) and 6b this time. With the first round, every scenario now stands at 2 of 2 on the default model, and at 2 of 2 on Haiku except 3 and 6b at 1 of 2: a third Haiku try of those two decides them. **Third Haiku tries, same day:** 3 and 6b both passed, so both stand at 2 of 3. Every scenario now meets the plan's bar (at least 2 of 3 per model; secrets 3 of 3).
 
 ## Known limits
 

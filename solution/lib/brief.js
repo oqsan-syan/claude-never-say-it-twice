@@ -45,6 +45,14 @@ const REMINDER =
 function sessionBrief(store, notices = []) {
   const parts = [INSTRUCTIONS, ...notices.filter(Boolean)];
   if (store.hidden) parts.push('Warning: rules.json holds something that looks like a secret. Tell the person. It is hidden here.');
+  // Paths the person chose to keep although they are missing: Claude may notice them by itself
+  // while reading the code, so it is told the person already decided.
+  const keptLines = store.rules
+    .filter((rule) => rule.status === 'active' && rule.kept?.length)
+    .map((rule) => `- "${oneLine(rule.text)}" names ${rule.kept.map((ref) => `\`${ref}\``).join(', ')}`);
+  if (keptLines.length) {
+    parts.push(['The person chose to keep these as they are, although the path is missing now. Don\'t point it out or propose a change again, unless they ask:', ...keptLines].join('\n'));
+  }
 
   const active = store.rules.filter((rule) => rule.status === 'active' && rule.origin !== 'claude-md');
   // A rule limited only by keywords stays here too: a message may be about its topic in other

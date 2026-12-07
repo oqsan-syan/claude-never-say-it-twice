@@ -105,6 +105,24 @@ test('a merge during the session is seen just before the rule would block', () =
   assert.equal(rule(root).status, 'ended');
 });
 
+test('a merge during the session is seen with the next message, even with no action tried', () => {
+  const root = repo();
+  withBranch(root);
+  save(root, 'branch-merged:redesign');
+  startAll(root);
+  const prompt = (text) => hook('user-prompt-submit.js', { cwd: root, hook_event_name: 'UserPromptSubmit', prompt: text });
+  const before = prompt('hi');
+  assert.doesNotMatch(before.hookSpecificOutput.additionalContext, /ENDED/);
+  assert.equal(before.systemMessage, undefined);
+  git(root, 'merge', '--no-edit', '-q', 'redesign');
+  const out = prompt('Add the number of expenses to each month in src/reports/monthly.js.');
+  assert.match(out.hookSpecificOutput.additionalContext, /^ENDED just now[\s\S]*r1[\s\S]*--reopen/);
+  assert.match(out.hookSpecificOutput.additionalContext, /Saving a rule|nsit/, 'the usual reminder is still there');
+  assert.match(out.systemMessage, /r1 has ended/);
+  assert.equal(rule(root).status, 'ended');
+  assert.equal(prompt('next').systemMessage, undefined, 'announced once');
+});
+
 test('a fast-forward counts because the branch was seen ahead', () => {
   const root = repo();
   withBranch(root, { diverge: false });
@@ -387,6 +405,23 @@ test('a moved or missing path is flagged with its line, and other backticked wor
   assert.equal(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), LINES);
 });
 
+test('a saved rule names a path without backticks, and a rename of it is flagged', () => {
+  const root = repo();
+  commit(root, 'src/expenses.js');
+  nsit(root, 'add', 'Route handlers belong in src/expenses.js.');
+  nsit(root, 'add', 'Use and/or sparingly, pnpm/npm both appear in old docs.');
+  assert.deepEqual(rule(root).refs, ['src/expenses.js']);
+  assert.deepEqual(rule(root, 'r2').refs, []);
+  assert.deepEqual(staleRefs(openStore(root)), []);
+  git(root, 'mv', 'src/expenses.js', 'src/handlers.js');
+  git(root, 'commit', '-qm', 'Move route handlers');
+  const [found, ...rest] = staleRefs(openStore(root));
+  assert.equal(rest.length, 0);
+  assert.equal(found.rule.id, 'r1');
+  assert.equal(found.ref, 'src/expenses.js');
+  assert.equal(found.renamed, 'src/handlers.js');
+});
+
 test('a stale rule stays active and keeps blocking', () => {
   const root = repo();
   commit(root, 'src/generated/a.js');
@@ -451,4 +486,15 @@ test('the stale notice asks for the missing name, and for one proposal per sessi
   assert.match(text, /names `src\/dates\.js`, which is not there/);
   assert.match(text, /name the missing file or folder/);
   assert.match(text, /Propose it once per session/);
+});
+
+test('a missing path the person chose to keep is named in the brief, so Claude does not raise it again', () => {
+  const root = repo({ claudeMd: '- Format dates with the helpers in `src/dates.js`.\n' });
+  git(root, 'add', 'CLAUDE.md');
+  git(root, 'commit', '-qm', 'rules');
+  assert.match(start(root), /names `src\/dates\.js`/);
+  nsit(root, 'update', 'r1', '--keep-ref', 'src/dates.js');
+  const brief = start(root);
+  assert.match(brief, /The person chose to keep these as they are[^\n]*\n- "Format dates with the helpers in `src\/dates\.js`\." names `src\/dates\.js`/);
+  assert.doesNotMatch(brief, /STALE: |which is not there/);
 });

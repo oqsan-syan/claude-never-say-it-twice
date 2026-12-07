@@ -109,10 +109,20 @@ function parseUntil(value) {
 }
 
 // Paths in backticks, such as `src/generated/` or `money.js`.
+const FILE = /\.(js|mjs|cjs|ts|jsx|tsx|json|md|py|go|rs|rb|java|sql|ya?ml|toml|sh|css|html)$/;
+
 function pathsIn(text) {
-  return [...text.matchAll(/`([^`\s]+)`/g)]
-    .map((match) => match[1])
-    .filter((value) => /\/|\.(js|ts|jsx|tsx|json|md|py|go|rs|rb|java|sql|ya?ml|toml|sh|css|html)$/.test(value));
+  const ticked = [...text.matchAll(/`([^`\s]+)`/g)].map((match) => match[1]);
+  // A path written without backticks counts too when it has a folder in it ("Route handlers
+  // belong in src/expenses.js."), so a rename can be noticed. A URL is not one; a route or a word
+  // pair like and/or is left out later, when stale paths are looked for.
+  const bare = text
+    .replace(/`[^`]*`/g, ' ')
+    .split(/\s+/)
+    .map((word) => word.replace(/^[("'[]+/, '').replace(/[.,;:!?)"'\]]+$/, ''))
+    .filter((word) => word.includes('/') && !word.includes('://') && /^[\w.][\w./-]*$/.test(word) && !/^\.+\/?$/.test(word))
+    .filter((word) => word.endsWith('/') || FILE.test(word)); // not and/or, pnpm/npm
+  return [...new Set([...ticked.filter((value) => value.includes('/') || FILE.test(value)), ...bare])];
 }
 
 // --instead is a command to run instead, shown as "The right way, never blocked: `…`". A sentence

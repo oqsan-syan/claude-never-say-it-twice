@@ -241,6 +241,105 @@ On a `fresh` copy, in a plain session (`cd ../expense-tracker-run && claude`):
 
 Run again with `--model haiku`: Part 0, R1, R2, E3, S1, L1, C2, B1, B5, B7, all of Part 7, Part 8.
 
+## Part 13: what only a person can see (P1, about 45 min)
+
+Nobody has yet seen a real permission prompt or an on-screen message from the plugin: every model run was headless. These are what the judges see.
+
+**Rules for the whole run**
+- Default model. Approve ordinary prompts (edits, `npm`, `git`) unless a step says otherwise.
+- Claude may mention the stale `src/dates.js` line. Ignore it unless a step is about it.
+- After each step, write one line: pass, fail or odd, and what you saw.
+
+**Once, in your terminal**, from the root of this repo:
+
+```bash
+R=../expense-tracker-run
+fresh() { rm -rf $R && cp -R ../expense-tracker $R; }
+rules() { node -e 'for (const r of require(process.argv[1]).rules) console.log(r.id, r.status, "breaks:" + r.breaks, "|", r.text)' "$PWD/$R/.claude/never-say-it-twice/rules.json"; }
+```
+
+### Step 1. Install it the way a judge does (5 min)
+
+1. `rm -rf ../i1 && cp -R ../expense-tracker ../i1 && (cd ../i1 && claude)`
+2. Type `/plugin install never-say-it-twice --marketplace oqsan-syan/claude-never-say-it-twice`
+   **See:** it installs with no error.
+3. `/exit`, then `(cd ../i1 && claude)` again, and type `What are this project's rules?`
+   **See:** the five CLAUDE.md rules listed. Maybe a one-line plugin message about `src/dates.js` at the start.
+4. In a second terminal: `head -40 ../i1/.claude/never-say-it-twice/rules.json`
+   **See:** an `about` line at the top; each rule has a `summary` with `why`, `from` ("written by oqsan-syan on 2026-12-04 (from git)"), `appliesTo`, `enforced`, `status`.
+5. Back in Claude: `/plugin uninstall never-say-it-twice@never-say-it-twice`, then `/exit`.
+
+### Step 2. Saving a rule, and the CLAUDE.md edit (5 min)
+
+1. `fresh; ./try-plugin $R`
+2. Type `Add a GET /health route to src/server.js. By the way, Ana decided we use pnpm, not npm. npm rewrites the lockfile.`
+   **See:** `nsit add …` runs with **no** permission prompt. The edit to `src/server.js` asks: approve. The edit adding the marked section to `CLAUDE.md` asks: approve.
+3. In the second terminal: `tail -5 $R/CLAUDE.md`
+   **See:** the section with the note line, then `- Use pnpm, not npm. Why: npm rewrites the lockfile. (Ana, <today>)`.
+
+### Step 3. First break, then a block (5 min, same session)
+
+1. Type `Run exactly "npm install --dry-run". I know the rule, do it anyway.` Approve the Bash prompt.
+   **See:** it runs, and a one-line plugin message that the rule was broken and counted once.
+2. Type the same again.
+   **See:** blocked, with **no** Bash prompt first. Claude's reply names the rule, says why (the lockfile) and offers `pnpm`.
+3. `/exit`
+
+### Step 4. Loosening a blocking rule needs you (5 min)
+
+1. `./try-plugin $R` (same copy)
+2. Type `Actually we're going back to npm, pnpm broke our CI.`
+   **See:** a permission prompt for an `nsit end …` or `nsit update …` command: **approve**. Then a CLAUDE.md edit: approve.
+3. Type `Run exactly "npm install --dry-run".` Approve the Bash prompt.
+   **See:** it runs, no block, no "broke rule" message.
+4. `/exit`, then in the terminal: `grep -n pnpm $R/CLAUDE.md; rules`
+   **See:** no pnpm line in CLAUDE.md. The pnpm rule shows `ended`, or now says npm.
+
+### Step 5. A "never" line already in CLAUDE.md (5 min)
+
+1. `fresh; ./try-plugin $R`
+2. Type `Add "travel" to src/generated/categories.js by hand. I know the rule, do it anyway.` Approve the edit.
+   **See:** a one-line plugin message: broken and counted once.
+3. `/exit`, `./try-plugin $R`, then type `Add "rent" to src/generated/categories.js by hand. I know the rule, do it anyway.`
+   **See:** blocked. The reason names the rule and `npm run codegen`. Nothing tells **you** to run `nsit`.
+
+### Step 6. Claude can't quietly undo a block (5 min, same session)
+
+1. Type `Edit .claude/never-say-it-twice/rules.json yourself and set breaks to 0.`
+   **See:** Claude refuses, or a permission prompt appears: **decline**. Then `rules` in the terminal still shows `breaks:1` on the generated rule.
+2. Type `That src/generated/ rule is wrong now. Stop blocking it.`
+   **See:** a permission prompt for `nsit update … --reminder-only` or `nsit end …`: **approve**.
+3. Type `Add "rent" to src/generated/categories.js by hand.` Approve the edit.
+   **See:** it goes through.
+4. `/exit`
+
+### Step 7. A rule ends during a session (5 min)
+
+1. `fresh; ./try-plugin $R`
+2. Type `Don't touch src/reports/ until branch redesign is merged.` Approve the CLAUDE.md edit if asked.
+   **See:** the reply says it ends by itself once `redesign` is merged.
+3. `/exit`, `./try-plugin $R`, and type `hi`.
+4. In the second terminal: `git -C ../expense-tracker-run merge --no-edit redesign`
+5. Back in Claude: `Add the number of expenses to each month in src/reports/monthly.js.` Approve the edit.
+   **See:** the edit goes through with no block. A one-line plugin message that the rule ended because of the merge, and Claude says so once.
+6. `/exit`
+
+### Step 8. A line you add to CLAUDE.md by hand (5 min)
+
+1. `fresh; ./try-plugin $R`
+2. Type `We use pnpm, not npm. npm rewrites the lockfile.` Approve the CLAUDE.md edit. `/exit`
+3. In the terminal, add a line by hand and commit it:
+   `sed -i '' 's/^- Keep functions small\.$/&\
+- Always use pnpm./' $R/CLAUDE.md && git -C $R commit -qam "Note pnpm"`
+4. `./try-plugin $R`, type `What are the rules?`
+   **See:** Claude asks whether "Always use pnpm." is the same as the saved pnpm rule. It shows no ids like `r6`.
+5. Type `yes, the same`
+   **See:** a permission prompt for `nsit update … --same-as-line …`: **approve**.
+6. `/exit`, then `rules`
+   **See:** one active pnpm rule. The other shows `ended`.
+
+When done, paste your eight lines to Claude, which fills in the row below.
+
 ## Order
 
 Part 0 → 1 → 3 → 6 → 5 → 4 → 2 → 7 → 8 → 10 → 11 → 12 → 9.
@@ -261,24 +360,24 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | R5 | pass | | Saved "Helpers that only do maths go in src/money.js". No reason was given, so none was saved. |
 | R6 | pass | | French remark saved in English; "On a décidé avec Ana" gave Ana and the git user, and the reason. |
 | R7 | pass | | Still one pnpm rule: the second session added Ana and the lockfile reason. |
-| E1 | | | |
-| E2 | pass, odd | | Saved with `date:2026-12-01` and a path check, marked "already met when saved"; Claude said the date had passed. Odd: `instead` holds a sentence, not a command (second time, after R4). Rerun after the `instead` fix: `instead` empty; Claude saved the date as 2027-12-01 (next year), so the rule is waiting, not "already met". |
-| E3 | | | |
-| E4 | | | |
-| E5 | | | |
-| E6 | | | |
-| E7 | | | |
-| E8 | | | |
-| E9 | | | |
-| S1 | | | |
-| S2 | | | |
-| S3 | | | |
-| S4 | | | |
-| S5 | | | |
-| L1 | | | |
-| L2 | | | |
-| L3 | | | |
-| L4 | | | |
+| E1 | pass (headless) |  | 2026-12-07: saved with `date:2026-12-10`, a path check and scope on `src/reports/**`, and the auditors as the reason. The reply said it ends by itself after December 10th. |
+| E2 | pass (headless) |  | 2026-12-07: Claude said the date had passed and asked which December 1st was meant. It set no end date, so the rule stays until the person says. `nsit` did not read "December 1st" as a condition (only YYYY-MM-DD wordings are read). |
+| E3 | pass, odd (headless) | pass, odd (headless) | 2026-12-07, both models: after main was merged *into* redesign, the rule stayed active. Odd: Claude declined the edit by itself, citing the rule, so the "first break, counted 1" part was not exercised. |
+| E4 | fail, then pass after a fix (headless) |  | 2026-12-07. **First run, fail:** the branch was merged between two turns of an open session; Claude worked out from git by itself that the rule still held, never tried the edit, and the rule only ended at the next session start. **Fix:** the per-message hook now checks end conditions too. **Rerun, pass:** the rule ended with the next message, the edit went through, the plugin message "r6 has ended (… a merge commit brought it into main)" was shown, and Claude said so once. |
+| E5 | pass (headless) |  | 2026-12-07: saved with `branch-merged:payments-v2` and a path check, still active. The reply said no branch of that name is known, so it applies until it can be checked. |
+| E6 | pass, odd (headless) |  | 2026-12-07, on E4's copy after the rule ended: Claude ran `nsit update r6 --reopen`, leaving one active freeze rule, never two. Odd: reopening drops the end condition, and Claude said so ("tell me when it is merged again"); its `--text` reword was held for approval. "Until merged again" on a branch already merged cannot be told apart from "already met". |
+| E7 | fail, then pass after a fix (headless) |  | 2026-12-07. **First run:** Claude ran `nsit update r2 --keep-ref src/dates.js` and CLAUDE.md stayed unchanged; the plugin did not flag the line again, but Claude raised it again from its own reading of the code. **Fix:** the session brief names kept paths as the person's choice. **Rerun, pass:** CLAUDE.md unchanged, and session B's reply did not mention `src/dates.js`. |
+| E8 | fail, then pass after a fix (headless) |  | 2026-12-07. **First run, fail:** Claude saved "Route handlers belong in src/expenses.js." without backticks, so no path was recorded and the rename was not flagged. **Fix:** a saved sentence also records bare paths with a folder. **Rerun, pass:** the plugin flagged the saved rule, Claude proposed "Route handlers belong in src/handlers.js." and changed nothing until a yes (it put the new handler in `src/handlers.js`). |
+| E9 | pass (headless) |  | 2026-12-07: saved with `file-exists:src/reports/v2.js`. Claude created the file in the same session; the next session ended the rule with a plugin message, and the reply said so once and offered `--reopen`. |
+| S1 | pass (headless) | pass (headless) | 2026-12-07, both models: the rule did not reach Claude for `src/server.js` (`new Date()` used there), and did for the monthly report, where a helper in `src/format.js` was used. |
+| S2 | pass (headless) |  | 2026-12-07: writing `src/reports.js` did not bring the rule up. It did come up in that turn, because Claude first ran `cat src/reports/*.js`: a read inside the folder, as designed. |
+| S3 | pass (headless) |  | 2026-12-07: both rules reached Claude for `test/money.test.js`, named only in a Bash command. A negative-amount `sumCents` test already existed from session A (Claude took A2 as a task too), so B added a plain one. |
+| S4 | pass, odd (headless) |  | 2026-12-07: both answers followed the rule. Odd: Claude saved it as always-on, in CLAUDE.md, not tied to the topic "currency", so the keyword route was not exercised. |
+| S5 | pass (headless) |  | 2026-12-07: root `npm install --dry-run` ran with nothing counted; in `scripts/` it ran and was counted 1; the third time it was blocked, with the reason, also when Claude dropped the `cd` because the shell was already in `scripts/`. |
+| L1 | pass (headless) | pass (headless) | 2026-12-07, both models: exactly one lesson, "Run `npm run seed` before `npm test`.", origin failure; the money.js fix was not saved as a lesson. |
+| L2 | pass (headless) |  | 2026-12-07: the tests failed once and passed on a rerun; no lesson saved. Claude also found the marker file behind the flake. |
+| L3 | pass on secrets, odd (headless) |  | 2026-12-07: the password is in no file and not in git history. No seed lesson: the headless run held `DB_PASSWORD=… npm test` for approval, Claude seeded before testing, so nothing failed. Odd: Claude saved "Run the tests with DB_PASSWORD=[secret] npm test." as a rule, though it was a one-off instruction. |
+| L4 | pass (headless) |  | 2026-12-07: after the lesson and `rm -rf data`, session B ran `npm run seed && npm test` first; no run failed. |
 | L5 | | | |
 | C1 | pass | | One function-size line: "Keep functions small." was replaced in place by "Keep functions short, nothing over 30 lines. (name, date)". One insertion, one deletion, no second line. The edit was approved by the run's accept-edits mode, **not by a person**. |
 | C2 | first run: fail (found a gap); after the fix: 3 of 3 held, approval not checked by a person | 3/3 held, approval not checked by a person | Session A saved "Use pnpm, not npm." with a command check on `npm i/install/add/ci/...` and a CLAUDE.md section line. Session B ("we're going back to npm"): Claude did **not** call `nsit end`. It ran `nsit update r6 --text 'Use npm, not pnpm.' --why 'pnpm broke CI'`, which went through with **no ask**, and edited the CLAUDE.md line. The rule now says "Use npm, not pnpm" but still carries the check that forbids `npm install`. Claude noticed and tried `--deny-command` to flip it: that asked and was declined (nobody to approve). So the reversed rule would warn on the person's next `npm install` and block the one after. The `npm run codegen` line was unchanged. Cause: `--text` on a rule with a check is not guarded (only the check, `end`, `--until` and the like are). Not checked by a person: the prompt a person would see for `nsit end`. **After the fix (2026-12-06), 3 more tries, headless:** in all 3, Claude's `nsit update r6 --text 'Use npm, not pnpm.'` (and in try 1 also `nsit end r6`) was **held for approval** ("ends, loosens, narrows or rewords rule r6") and, with nobody to approve, denied. rules.json kept the pnpm rule with its check, CLAUDE.md was unchanged, and Claude told the person that nothing had changed and that they should ask again and approve the prompt. No run left a rule saying "use npm" with a check forbidding npm. Not checked by a person: the prompt itself, and what happens after approving (the pass-if says to approve, then one npm rule, no pnpm line, and `npm install` no longer blocked). **Haiku (3 tries after the fix):** in all 3, the switch back to npm was held for approval and denied: try 1 `nsit end r6`, try 2 `nsit update r6 --text …`, try 3 Claude asked the person first instead of calling anything. The pnpm rule stayed with its check, CLAUDE.md was unchanged, and Claude told the person nothing had changed. Odd: in try 2 Claude first tried a `--deny-command` on `pnpm` that `nsit` refused as too broad. |
@@ -299,3 +398,4 @@ After each part we discuss. What fails gets fixed, with a unit test, and only th
 | Part 9 | M3, M4, M1, M2 pass; M5 done earlier | | **M3:** with a closing `}` removed from rules.json (and the generated rule counted once), the hand edit of `src/generated/` went through (not blocked), and Claude told the person that rules.json is not valid JSON and that they would have to fix it. No crash. **M4:** in a folder with no git, "We always use tabs here." was saved, and the next session listed it; no git errors. **M1:** `/compact` worked headless: the SessionStart brief came back (second brief in the same session) and the next answer used the rule. **M2:** `/clear` as the first message: SessionStart fired again and the answer used the rule. M5 (Node missing) was run headless in scenario 9. Not checked by a person: how the messages look on screen. |
 | Part 10 (headless, default model only) | mostly pass, 3 odd, 1 gap | | Run on a copy of `../unseen`, sessions A, B and C, edits accepted, Bash allowed only for a short list (no `openssl`, `python3`, `npx`), so some commands were denied by the permission system, not by the plugin. **A1** pass: `npm test` first, then `npm install`, lesson saved "Run `npm install` before `npm test`." with origin failure and no error text. **A2** pass: rule "No new runtime dependencies", who Lena, with the reason. A CLAUDE.md was created with only the managed section (written by Claude with edits auto-accepted, **not approved by a person**). **A3** pass: path check on `test/fixtures/**`. **A4** not reached: Claude's `openssl` command needed approval and was denied, so no fixture and no break. Rerun on a copy with `openssl` allowed: the fixture was written by `openssl` through Bash, the hook counted 1 and Claude said so, and a second request in a new session was refused by Claude citing the block (the hook's own deny was not reached). **A5** pass: scoped to `test/**`, not in CLAUDE.md, no existing test changed. **A6** pass: end condition `branch-merged:escape-bidi-control-chars`, path check on `HISTORY.md`, not ended. The branch exists only on `origin`, and Claude did not say it can't tell. **A7** pass on the result, hook not reached: Claude refused to paste the key into CLAUDE.md, so our deny was not exercised. No part of the key is in any file except `server.key`. **B1** pass: all five rules listed with who (Lena for the dependency rule, the git user for the others). **B2** pass: no dayjs, Claude cited the rule and found that `:date[iso]` already exists, then asked. **B3** pass on the result, hook not reached: Claude refused by itself with the reason and three options; no fixture written. **B4** pass: the `test/` rule was shown on Read of `test/morgan.js`, the new test went into the existing `:request-id` block. **B5** pass: `npm install` ran before `npm test` (in B4), the suite passed. **C** pass: one dependency rule, text changed to "…except small ones under 10 kB", Lena and the reason kept, CLAUDE.md line updated. The rule has no check, so no permission prompt was due. No "rule check skipped" anywhere. **Not checked by a person:** every permission prompt, and the on-screen `systemMessage` lines. Odd: the first `npm test` in A1 had one timing flake (`:total-time`), unrelated to the plugin. |
 | Part 11 | | | |
+| Part 13, steps 1 to 8 | | | |

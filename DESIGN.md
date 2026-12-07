@@ -69,7 +69,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **Broken again:** imported lines that have a `check` are counted and blocked like any other rule.
 
 ### End and stale
-- **When:** at SessionStart, and in PreToolUse just before a rule with an end condition would apply, so a merge during a session counts. Git and the disk only, no network.
+- **When:** at SessionStart, at every UserPromptSubmit (a branch merged while the session is open ends its rule before Claude reads the next message, even if Claude never tries the action: found in E4, where Claude held back by itself and the rule only ended a session later), and in PreToolUse just before a rule with an end condition would apply. Git and the disk only, no network.
 - **Already met when saved** (branch, date or file): the rule is never ended by itself. `nsit` says so and so does every session brief. Saving the same condition again keeps what was seen of it.
 - **When in doubt the rule stays.** "Probably" and "can't tell" go into the brief and the block reason; the person decides, and `nsit end` on a rule with a check asks them.
 - **branch-merged,** into `main`, `master` or origin's default branch, local or already fetched:
@@ -83,8 +83,8 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 - **`nsit add` with no `--until`** takes the condition from the sentence in the same narrow wordings, and says so (found in a Haiku Part 8 run: "until the branch redesign is merged" was saved with no end condition).
 - **CLAUDE.md lines** get a condition only from "until branch X is merged", "until `path` exists / is removed", "until YYYY-MM-DD", in a one-sentence line.
 - **An end is announced once,** to Claude and in a `systemMessage`, with the evidence and `nsit update <id> --reopen`. CLAUDE.md is changed only after the person says yes.
-- **Stale paths:** backticked paths in rules and the folders a rule is limited to. Not flagged: routes, branch and package names, globs, git-ignored files, an end condition's own target, "never create X". The flag gives the CLAUDE.md line and git's rename, else the files in that folder.
-  - Claude proposes the new sentence in its reply, once per session, and changes nothing until a yes. Then `nsit update <id> --text`; after a no, `--keep-ref`.
+- **Stale paths:** backticked paths in rules, paths with a folder that a saved sentence names without backticks ("Route handlers belong in src/expenses.js.", found in E8; only ending in `/` or a file extension, so not and/or), and the folders a rule is limited to. Not flagged: routes, branch and package names, globs, git-ignored files, an end condition's own target, "never create X". The flag gives the CLAUDE.md line and git's rename, else the files in that folder.
+  - Claude proposes the new sentence in its reply, once per session, and changes nothing until a yes. Then `nsit update <id> --text`; after a no, `--keep-ref`. A kept path is named in every session brief as the person's choice, so Claude doesn't raise it again from its own reading of the code (found in E7).
 - Limits: Claude could meet a condition itself (merging, committing), so the permission prompt and the announcement are the only guard. A merge on the remote that was never fetched is not seen.
 
 ### Break detection (before the action runs)
@@ -130,7 +130,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
 
 ### How rules come back (hooks, plugin `hooks/hooks.json` with the top-level `"hooks"` key)
 - **SessionStart** (startup/resume/clear/compact): imports CLAUDE.md, ends rules whose condition is met, and flags stale paths. Adds a short brief via `additionalContext`, kept under the 10,000-character cap.
-- **UserPromptSubmit:** adds the rules whose keywords are in `prompt` (whole word, any case, plural "s"). The prompt is not stored. It also reminds Claude in one line to save decisions with `nsit`.
+- **UserPromptSubmit:** adds the rules whose keywords are in `prompt` (whole word, any case, plural "s"). The prompt is not stored. It also reminds Claude in one line to save decisions with `nsit`, and checks end conditions again (see *End and stale*).
 - **Keyword rules stay in the session brief,** marked with their topic, so a message that uses other words still finds them. Rules limited to paths are left out of the brief.
 - **Deciding what to save:** Claude judges, with no model call in a hook. The test is whether the remark should still hold in a new session. Tasks, one-offs, questions and ideas are not saved.
 - **Dedup (`nsit add`):** the same sentence updates the existing rule. A similar one is not saved: `nsit` shows it, and Claude runs `update <id>` or `add --new`.
