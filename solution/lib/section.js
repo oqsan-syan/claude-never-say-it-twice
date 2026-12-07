@@ -6,6 +6,8 @@ const path = require('node:path');
 const START = '<!-- never-say-it-twice:start -->';
 const END = '<!-- never-say-it-twice:end -->';
 const TITLE = '## Agreed in this project';
+// Says where the rest is, so a reader of CLAUDE.md knows this is not every rule.
+const NOTE = 'Rules that apply everywhere, with who agreed them, when and why. Rules for certain files or topics are kept in `.claude/never-say-it-twice/rules.json` and shown only where they apply.';
 
 const isScoped = (rule) => rule.where.paths.length > 0 || rule.where.keywords.length > 0;
 
@@ -26,7 +28,7 @@ const inSection = (rule) => rule.status === 'active' && rule.origin !== 'claude-
 
 function renderSection(rules) {
   const lines = rules.filter(inSection).map(ruleLine);
-  return lines.length ? [START, TITLE, ...lines, END].join('\n') : '';
+  return lines.length ? [START, TITLE, NOTE, ...lines, END].join('\n') : '';
 }
 
 // What CLAUDE.md holds now: the section, '' if there is none, null if the markers are broken.

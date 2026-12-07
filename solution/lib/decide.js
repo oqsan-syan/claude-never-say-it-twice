@@ -22,7 +22,7 @@ const STORE_DIR = path.dirname(STORE).split(path.sep).join('/');
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
 
 function source(rule) {
-  return rule.origin === 'claude-md' ? 'from CLAUDE.md' : `${rule.who || 'the user'}, ${rule.when}`;
+  return rule.origin === 'claude-md' ? `from CLAUDE.md${rule.who ? `, written by ${rule.who} on ${rule.when}` : ''}` : `${rule.who || 'the user'}, ${rule.when}`;
 }
 
 function ruleRef(rule) {

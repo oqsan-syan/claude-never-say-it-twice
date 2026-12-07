@@ -1,6 +1,7 @@
 // Rules the person already wrote in CLAUDE.md. Each list item or paragraph outside our own
 // section becomes a rule with origin claude-md. CLAUDE.md itself is never changed here.
 // Headings, code, comments, tables, blank lines and the like are not rules and are skipped.
+const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -222,6 +223,33 @@ function readClaudeMd(root) {
   }
 }
 
+// Who wrote each line of CLAUDE.md, and the day, from git: Map(line number -> { who, when }).
+// Only the author's name is read, never the email. A line not committed yet, or a project
+// without git, has no entry.
+function authors(root) {
+  const found = new Map();
+  let out;
+  try {
+    out = execFileSync('git', ['blame', '--line-porcelain', '--', 'CLAUDE.md'], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000, maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch {
+    return found;
+  }
+  let current = null;
+  for (const line of out.split('\n')) {
+    const head = /^([0-9a-f]{40}) \d+ (\d+)/.exec(line);
+    if (head) current = /^0+$/.test(head[1]) ? null : { number: Number(head[2]) };
+    else if (current && line.startsWith('author ')) current.who = line.slice(7).trim();
+    else if (current && line.startsWith('author-time ')) {
+      const day = new Date(Number(line.slice(12)) * 1000);
+      const two = (n) => String(n).padStart(2, '0');
+      if (current.who) found.set(current.number, { who: current.who, when: `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}` });
+    }
+  }
+  return found;
+}
+
 const GONE = 'line no longer in CLAUDE.md';
 const REPLACED = 'replaced by ';
 
@@ -317,6 +345,17 @@ function importClaudeMd(store) {
   }
 
   const known = new Set([...claimed, ...store.rules.map((rule) => rule.line).filter(Boolean)]);
+  // Who wrote a line, from git: read once, and only when a line needs it.
+  let byLine;
+  const author = (number) => (byLine ||= authors(store.root)).get(number);
+  for (const rule of store.rules.filter((r) => r.origin === 'claude-md' && r.status === 'active' && !r.who)) {
+    const item = lines.find((entry) => entry.line === rule.line);
+    const found = item && author(item.number);
+    if (found) {
+      Object.assign(rule, found);
+      changed = true;
+    }
+  }
   for (const item of lines) {
     if (known.has(item.line)) continue;
     known.add(item.line);
@@ -340,6 +379,7 @@ function importClaudeMd(store) {
     const rule = store.add({
       text: item.text.length > MAX_TEXT ? `${item.text.slice(0, MAX_TEXT - 1)}…` : item.text,
       who: '',
+      ...author(item.number),
       origin: 'claude-md',
       check,
       until: spotUntil(item.text),

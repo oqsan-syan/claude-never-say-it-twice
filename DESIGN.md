@@ -38,12 +38,14 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - `breaks` and `status`: active or ended. Stale is not a status: it is worked out afresh (see *End and stale*), so a stale rule keeps blocking.
   - `untilSeen`: whether the end condition was already met when the rule got it, and the branch commit seen last.
   - `kept`: missing paths the person chose to keep.
-- **CLAUDE.md:** one managed section between `<!-- never-say-it-twice:start/end -->`, generated from `rules.json`, holding only the always-on active rules. It is rewritten in place and never added to. Claude makes the change with its Edit tool, so the person approves it.
+  - `summary`, worked out on every save and never read back: why, where it came from, where it applies, what it blocks and whether it still holds, in plain words, so a reader (a person, or the model that scores what was kept) needs no field names. A missing reason is written as "Not given", not left blank. The file starts with an `about` line saying what it is.
+- **CLAUDE.md:** one managed section between `<!-- never-say-it-twice:start/end -->`, generated from `rules.json`, holding only the always-on active rules, under one line that says where the rules for certain files or topics are kept. It is rewritten in place and never added to. Claude makes the change with its Edit tool, so the person approves it.
   - Left out: rules with a path or keyword scope, and rules that already are a line of CLAUDE.md or are waiting to replace one.
   - `nsit add`, `update` and `end` print the section when CLAUDE.md is out of date. If the person declines, the rule is still saved and still in the session brief, and SessionStart does not ask again.
 
 ### Rules the person already wrote in CLAUDE.md
 - **Import on SessionStart.** Each list item or paragraph outside the managed section becomes a rule with `origin: claude-md` and a `line` hash, so it is never imported twice. The text stays where it is in CLAUDE.md.
+  - `who` and `when` come from `git blame` of that line: the author's name, never the email, and the commit's day. A line not committed yet, or a project without git, has no `who`; a later start fills it in once the line is committed.
   - Skipped: headings (`#` and underlined), code blocks (fenced and indented), HTML comments, tables, tag lines like `<rules>`, `@imports`, link definitions, images, horizontal rules, front matter and blank lines.
   - A wrapped line continues its item. Emphasis is removed.
   - The hash is taken after the secret gate, so it can't give a secret away.

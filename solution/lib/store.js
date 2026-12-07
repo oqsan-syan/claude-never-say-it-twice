@@ -129,8 +129,12 @@ function openStore(from, { dryRun = false } = {}) {
     rules = rules.map((rule) => cleanRule(rule, clean));
     if (dryRun) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    // Required here, not at the top: until.js needs this file first.
+    const { ABOUT, summary } = require('./summary.js');
+    // The summary is written for readers and worked out again each time; it is never read back.
+    const written = rules.map((rule) => ({ id: rule.id, text: rule.text, summary: summary(rule), ...rule }));
     const temporary = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, `${JSON.stringify({ version: 1, rules }, null, 2)}\n`);
+    fs.writeFileSync(temporary, `${JSON.stringify({ version: 1, about: ABOUT, rules: written }, null, 2)}\n`);
     fs.renameSync(temporary, file);
   }
 

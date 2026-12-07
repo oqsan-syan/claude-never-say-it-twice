@@ -233,7 +233,7 @@ function startUntil(store, rule) {
 function describe(rule) {
   const lines = [`${rule.id}  ${rule.text}`];
   if (rule.why) lines.push(`    why: ${rule.why}`);
-  lines.push(`    from: ${rule.who || 'the user'}, ${rule.when}, ${rule.origin}`);
+  lines.push(rule.origin === 'claude-md' ? `    from: CLAUDE.md${rule.who ? `, written by ${rule.who} on ${rule.when}` : ''}` : `    from: ${rule.who || 'the user'}, ${rule.when}, ${rule.origin}`);
   const where = [...rule.where.paths, ...rule.where.keywords];
   if (where.length) lines.push(`    applies to: ${where.join(', ')}`);
   if (rule.until) lines.push(`    until: ${rule.until.type} ${rule.until.value}${rule.untilSeen?.state === 'met' ? ' (already met when saved: never ended by itself)' : ''}`);

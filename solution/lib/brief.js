@@ -74,7 +74,7 @@ function sessionBrief(store, notices = []) {
   const checked = store.rules.filter((rule) => rule.status === 'active' && rule.check);
   if (checked.length) {
     const lines = checked.slice(0, 20).map((rule) => {
-      const from = rule.origin === 'claude-md' ? 'from CLAUDE.md' : `${rule.who || 'the user'}, ${rule.when}`;
+      const from = rule.origin === 'claude-md' ? `from CLAUDE.md${rule.who ? `, written by ${rule.who} on ${rule.when}` : ''}` : `${rule.who || 'the user'}, ${rule.when}`;
       const state = rule.breaks ? `broken ${rule.breaks} time${rule.breaks === 1 ? '' : 's'}, now blocked` : 'not broken yet, so not blocked yet: the first break goes through with a warning';
       return `- ${rule.id} "${oneLine(rule.text)}" (${from}; ${state}). ${checkSummary(rule.check, rule.where.paths)}`;
     });

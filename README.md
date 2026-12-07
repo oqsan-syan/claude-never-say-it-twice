@@ -43,12 +43,12 @@ Work as usual. Claude saves what should still hold in a new session. Tasks, one-
 
 | Where | What |
 |---|---|
-| `.claude/never-say-it-twice/rules.json` in your project | The rules. Created at the first session if `CLAUDE.md` has rules. Meant to be committed. It holds names: the person a remark names, or your git user name. |
+| `.claude/never-say-it-twice/rules.json` in your project | The rules. Created at the first session if `CLAUDE.md` has rules. Meant to be committed. Each rule has a summary in plain words: why, where it came from, where it applies, what it blocks, and whether it still holds. It holds names: the person a remark names, your git user name, or, for a line of `CLAUDE.md`, the git author of that line (never an email). |
 | `CLAUDE.md` in your project | One marked section with the rules that always apply, and replacements for outdated lines. The plugin does not write this file itself: Claude edits it, and you see the change. |
 | System temp folder, `never-say-it-twice/` | While a failed command is unresolved: its program name and a word or two, readable only by you. Removed when the session ends, or a day later. |
 | `.git` | Loose objects, only when checking whether a branch was squash-merged. |
 
-**What it reads:** your project's `CLAUDE.md`, rules file and file list, git history and `user.name`, your messages and Claude's commands (to match rules; not kept), command output (in memory only, to spot failures), and `.env*` files (so their values can be hidden; never stored).
+**What it reads:** your project's `CLAUDE.md`, rules file and file list, git history, `user.name` and the author names of `CLAUDE.md` lines, your messages and Claude's commands (to match rules; not kept), command output (in memory only, to spot failures), and `.env*` files (so their values can be hidden; never stored).
 
 **Secrets:** a value that looks like a password, key or token is saved as `[secret]`. Writing one into `CLAUDE.md`, `.claude/` or Claude Code's memory with Claude's tools is blocked.
 
@@ -66,7 +66,7 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 
 ## Test results
 
-- **Unit tests:** `node --test`, 153 of 153 on Node 25.4, 20.18.3 and 20.19.0.
+- **Unit tests:** `node --test`, 162 of 162 on Node 25.4, 20.18.3 and 20.19.0.
 - **With real models** (5 and 6 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md).
 
 | | Sonnet 5.5 | Haiku 5.5 |
