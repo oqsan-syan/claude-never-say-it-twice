@@ -216,6 +216,28 @@ test('a copy writes only its destination: copying out of a blocked path is a rea
   assert.equal(byText(root, 'src/generated/').breaks, 1, 'the reads were not counted');
 });
 
+test('a rule saved as dir/** blocks the folder itself, the same as dir/', () => {
+  const root = project();
+  fs.mkdirSync(path.join(root, 'src', 'generated'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'generated', 'categories.js'), 'export default [];\n');
+  start(root);
+  nsit(root, 'add', 'Never edit `src/generated/`.', '--deny-path', 'src/generated/**', '--instead', 'npm run codegen');
+  attempt(root, edit(root, 'src/generated/categories.js'));
+  for (const command of ['rm -rf src/generated', 'cp a.js src/generated/', 'cp a.js src/generated', 'mv src/generated /tmp/gen', 'cd src && rm -rf generated', 'rm -rf src']) {
+    assert.equal(attempt(root, bash(command)).blocked, true, command);
+  }
+  for (const command of ['ls src/generated', 'cp src/generated/categories.js /tmp/', 'rm -rf src/generated-old', 'rm -rf lib/src/generated']) {
+    assert.equal(attempt(root, bash(command)).blocked, false, command);
+  }
+  // Still tied to the project root, as in .gitignore: other/src/generated is not the same folder.
+  const { matches } = require('../lib/paths.js');
+  assert.equal(matches('src/generated', 'src/generated/**'), true);
+  assert.equal(matches('lib/src/generated/x.js', 'src/generated/**'), false);
+  assert.equal(matches('a/generated', 'generated/**'), false);
+  assert.equal(matches('a/generated', 'generated/'), true);
+  assert.equal(matches('src/generated', 'src/generated/**/*.js'), false);
+});
+
 test('symlinks and letter case do not get around a path rule', () => {
   const root = testProject();
   attempt(root, edit(root, 'src/generated/categories.js'));

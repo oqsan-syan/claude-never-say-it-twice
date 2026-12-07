@@ -40,10 +40,14 @@ function globToRegex(glob) {
 
 // Does the project-relative path `rel` fall under `pattern`?
 function matches(rel, pattern) {
-  const glob = fold(normalize(pattern).replace(/\/+$/, ''));
+  const written = fold(normalize(pattern).replace(/\/+$/, ''));
+  // `dir/**` names the folder and everything in it, the same as `dir/`, so `rm -rf dir` and
+  // `cp a.js dir/` fall under it. It stays tied to the project root, as in .gitignore.
+  const anchored = written.includes('/');
+  const glob = written.replace(/(?:\/\*\*)+$/, '');
   const target = fold(rel);
   if (!glob || !target || target === '..' || target.startsWith('../')) return false;
-  if (!glob.includes('/')) {
+  if (!anchored) {
     // At any depth: any part of the path.
     const re = new RegExp(`^${globToRegex(glob)}$`);
     return target.split('/').some((part) => re.test(part));
