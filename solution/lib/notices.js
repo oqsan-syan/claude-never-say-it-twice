@@ -78,8 +78,14 @@ function staleNotice(stale) {
 }
 
 // The one-line messages shown to the person by Claude Code itself.
+// A rule's own words, short enough for one line on screen.
+const shortText = (text) => {
+  const line = oneLine(text);
+  return line.length > 120 ? `${line.slice(0, 117).trimEnd()}...` : line;
+};
+
 function personMessage(ended, stale) {
-  const parts = ended.map(({ rule }) => `${rule.id} has ended (${rule.ended.reason}). Ask Claude to bring it back if that is wrong.`);
+  const parts = ended.map(({ rule }) => `${rule.id} has ended: "${shortText(rule.text)}" (${rule.ended.reason}). Ask Claude to bring it back if that is wrong.`);
   parts.push(...stale.slice(0, 4).map((one) => `${place(one)} names \`${one.ref}\`, which is not there.`));
   return parts.length ? `never-say-it-twice: ${parts.join(' ')}` : '';
 }

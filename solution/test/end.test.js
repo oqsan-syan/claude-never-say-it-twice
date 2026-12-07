@@ -92,6 +92,19 @@ test('a merge commit ends the rule, with the reason, and it blocks no more', () 
   assert.doesNotMatch(start(root), /ENDED just now/, 'announced once');
 });
 
+test('the on-screen line says which rule ended, in its own words, kept to one short line', () => {
+  const root = repo();
+  withBranch(root);
+  save(root, 'branch-merged:redesign');
+  git(root, 'merge', '--no-edit', '-q', 'redesign');
+  const out = startAll(root);
+  const text = rule(root).text;
+  assert.ok(out.systemMessage.includes(`r1 has ended: "${text}" (`), out.systemMessage);
+  const { personMessage } = require('../lib/notices.js');
+  const long = personMessage([{ rule: { id: 'r9', text: 'x'.repeat(300), ended: { reason: 'done' } } }], []);
+  assert.match(long, /^never-say-it-twice: r9 has ended: "x{117}\.\.\." \(done\)\./);
+});
+
 test('a merge during the session is seen just before the rule would block', () => {
   const root = repo();
   withBranch(root);
