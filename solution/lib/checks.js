@@ -26,10 +26,12 @@ const runs = (regex, text) => {
   return regex.test(text);
 };
 
-// Does the rule clearly speak against this tool ("Use npm, not pnpm.", "No yarn.", "instead of yarn")?
+// Does the rule clearly speak against this tool ("Use npm, not pnpm.", "No yarn.", "instead of yarn",
+// "we dont use yarn", "never run yarn")? A curly apostrophe counts as a straight one.
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function against(tool, said) {
-  return new RegExp(`(^|[^\\w-])(not|no|never|avoid|without|instead of|stop using|(do not|don't|never) use)\\s+\`?${escapeRegex(tool)}\`?(?![\\w-])`).test(said);
+  const text = said.replace(/[\u2018\u2019\u02bc]/g, "'");
+  return new RegExp(`(^|[^\\w-])(not|no|never|avoid|without|instead of|stop using|(do not|don't|dont|never) (use|run))\\s+\`?${escapeRegex(tool)}\`?(?![\\w-])`).test(text);
 }
 
 // An everyday command the rule may still forbid: installing packages with a tool the rule is against.

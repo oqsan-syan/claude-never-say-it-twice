@@ -330,6 +330,11 @@ test('a rule clearly against pnpm or yarn may block that tool; npm test and othe
   for (const text of ['Use npm, not pnpm.', 'No pnpm here.', "Don't use `pnpm`, use npm.", 'Never use pnpm.', 'Avoid pnpm.']) {
     assert.equal(commandProblem('^pnpm\\b', text), null, text);
   }
+  for (const text of ['We dont use yarn.', 'We don\u2019t use yarn.', 'Never run yarn.', 'Do not run yarn, use npm.', 'We DONT USE YARN.']) {
+    assert.equal(commandProblem('^yarn\\b', text), null, text);
+  }
+  for (const text of ['We dont use pnpm.', 'Never run pnpm.']) assert.match(commandProblem('^yarn\\b', text), /yarn add dayjs/, text);
+  assert.match(nsit(root, 'add', 'We don\u2019t use yarn here.', '--deny-command', '^yarn\\b', '--new'), /Saved/);
   // Not clearly against the tool: still too broad.
   for (const text of ['Use pnpm for installs.', 'Use pnpm, not npm.', 'Pin versions with pnpm.', 'Not pnpm-lock.yaml edits.']) {
     assert.match(commandProblem('^pnpm\\b', text), /pnpm add dayjs/, text);
