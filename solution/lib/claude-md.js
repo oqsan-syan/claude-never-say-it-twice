@@ -196,7 +196,7 @@ function spotCheck(text) {
   const cmdRe = new RegExp(`\\b(?:${NEG})\\s+${ADVERB}${CMD_VERBS}\\s+\`([^\`]+)\``, 'gi');
   for (const match of text.matchAll(cmdRe)) {
     const value = match[1].trim();
-    if (!command && !isPathLike(value) && !commandProblem(commandPattern(value), text, [])) command = commandPattern(value);
+    if (!command && !isPathLike(value) && !commandProblem(commandPattern(value), text, [], { strict: true })) command = commandPattern(value);
     forbiddenUntil = Math.max(forbiddenUntil, match.index + match[0].length);
   }
 

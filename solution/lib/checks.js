@@ -26,14 +26,30 @@ const runs = (regex, text) => {
   return regex.test(text);
 };
 
+// Does the rule clearly speak against this tool ("Use npm, not pnpm.", "No yarn.", "instead of yarn")?
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function against(tool, said) {
+  return new RegExp(`(^|[^\\w-])(not|no|never|avoid|without|instead of|stop using|(do not|don't|never) use)\\s+\`?${escapeRegex(tool)}\`?(?![\\w-])`).test(said);
+}
+
+// An everyday command the rule may still forbid: installing packages with a tool the rule is against.
+// Other everyday commands of that tool (`npm test`) stay protected.
+function excused(command, said) {
+  const [tool, verb] = command.split(' ');
+  return /^(add|install|i)$/.test(verb || '') && against(tool, said);
+}
+
 // Why a command pattern is too broad for its rule, or null if it is fine.
-function commandProblem(source, text = '', instead = []) {
+// With strict, no everyday command is excused (checks spotted in CLAUDE.md lines).
+function commandProblem(source, text = '', instead = [], { strict = false } = {}) {
   const regex = commandRegex(source);
   if (!regex) return 'it is not a valid regular expression';
   if (runs(regex, '') || runs(regex, 'x') || runs(regex, 'ls -la')) return 'it matches almost every command';
   const said = String(text).toLowerCase();
   for (const command of instead) if (runs(regex, command)) return `it also matches \`${command}\`, the command to run instead`;
-  for (const command of EVERYDAY) if (runs(regex, command) && !said.includes(command)) return `it would also block \`${command}\``;
+  for (const command of EVERYDAY) {
+    if (runs(regex, command) && !said.includes(command) && (strict || !excused(command, said))) return `it would also block \`${command}\``;
+  }
   return null;
 }
 

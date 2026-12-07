@@ -323,6 +323,28 @@ test('nsit refuses checks broader than the rule', () => {
   assert.equal(commandProblem('^npm (i|install|add)\\b', 'Use pnpm, not npm.'), null);
 });
 
+test('a rule clearly against pnpm or yarn may block that tool; npm test and other tools stay protected', () => {
+  const root = testProject();
+  assert.match(nsit(root, 'add', 'Use npm, not pnpm.', '--deny-command', '^pnpm\\b'), /Saved/);
+  assert.match(nsit(root, 'add', 'We use npm instead of yarn.', '--deny-command', '^yarn\\b', '--new'), /Saved/);
+  for (const text of ['Use npm, not pnpm.', 'No pnpm here.', "Don't use `pnpm`, use npm.", 'Never use pnpm.', 'Avoid pnpm.']) {
+    assert.equal(commandProblem('^pnpm\\b', text), null, text);
+  }
+  // Not clearly against the tool: still too broad.
+  for (const text of ['Use pnpm for installs.', 'Use pnpm, not npm.', 'Pin versions with pnpm.', 'Not pnpm-lock.yaml edits.']) {
+    assert.match(commandProblem('^pnpm\\b', text), /pnpm add dayjs/, text);
+  }
+  assert.match(commandProblem('^(pnpm|yarn)\\b', 'Use npm, not pnpm.'), /yarn add dayjs/);
+  // Against npm, but npm test and npm run build are not installs: still refused.
+  assert.match(commandProblem('^npm\\b', 'Use pnpm, not npm.'), /npm test/);
+  // A line spotted in CLAUDE.md gets no such check.
+  assert.equal(spotCheck("Don't use `pnpm`, use `npm`."), null);
+  // The saved check counts pnpm (first break warns, the next is blocked) and leaves npm alone.
+  assert.equal(attempt(root, bash('pnpm add dayjs')).blocked, false);
+  assert.equal(attempt(root, bash('pnpm install')).blocked, true);
+  for (const command of ['npm install', 'npm test', 'npm run seed']) assert.equal(attempt(root, bash(command)).blocked, false, command);
+});
+
 // --- undoing a block: only with the person's approval ---
 
 test('ending or loosening a rule with a check asks the person; other nsit calls run without asking', () => {
