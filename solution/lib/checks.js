@@ -34,11 +34,27 @@ function against(tool, said) {
   return new RegExp(`(^|[^\\w-])(not|no|never|avoid|without|instead of|stop using|(do not|don't|dont|never) (use|run))\\s+\`?${escapeRegex(tool)}\`?(?![\\w-])`).test(text);
 }
 
-// An everyday command the rule may still forbid: installing packages with a tool the rule is against.
-// Other everyday commands of that tool (`npm test`) stay protected.
+// Is the rule clearly against adding dependencies ("no new deps", "don't add packages", "no runtime
+// dependencies")? package.json and a packages/ folder are not dependencies.
+const DEP = '(?:deps?|dependenc(?:y|ies)|packages?|librar(?:y|ies)|libs?)(?![\\w/-]|\\.\\w)';
+const NEG = "(?:no|not|never|avoid|without|stop|don't|dont|do not|zero)";
+const ADDING = '(?:add|adding|install|installing|introduce|introducing|pull in|new|more|extra|additional|any)';
+const NO_NEW_DEPS = [
+  new RegExp(`(^|[^\\w-])${NEG}\\s+(?:[\\w-]+\\s+){0,3}?${ADDING}\\s+(?:[\\w-]+\\s+){0,2}?${DEP}`),
+  new RegExp(`(^|[^\\w-])(?:no|zero)\\s+(?:[\\w-]+\\s+)?${DEP}`),
+];
+function againstNewDeps(said) {
+  const text = said.replace(/[\u2018\u2019\u02bc]/g, "'");
+  return NO_NEW_DEPS.some((regex) => regex.test(text));
+}
+
+// An everyday command the rule may still forbid: installing packages with a tool the rule is against,
+// or adding a named package when the rule is against new dependencies.
+// Other everyday commands (`npm test`, a plain `pnpm install`) stay protected.
 function excused(command, said) {
-  const [tool, verb] = command.split(' ');
-  return /^(add|install|i)$/.test(verb || '') && against(tool, said);
+  const [tool, verb, name] = command.split(' ');
+  if (!/^(add|install|i)$/.test(verb || '')) return false;
+  return against(tool, said) || (Boolean(name) && againstNewDeps(said));
 }
 
 // Why a command pattern is too broad for its rule, or null if it is fine.

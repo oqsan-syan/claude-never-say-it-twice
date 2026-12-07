@@ -350,6 +350,31 @@ test('a rule clearly against pnpm or yarn may block that tool; npm test and othe
   for (const command of ['npm install', 'npm test', 'npm run seed']) assert.equal(attempt(root, bash(command)).blocked, false, command);
 });
 
+test('a rule against new dependencies may block adding a package; a plain install is never blocked', () => {
+  const root = testProject();
+  // The pattern Claude wrote for "lena says no new deps, too many people install this".
+  const adds = '^(npm (i|install|add)|pnpm (i|install|add)|yarn add|bun (i|install|add))( +(-[DEOPS]|--dev|--exact|--save(-dev|-exact|-optional|-peer|-prod)?))* +[^- ]';
+  assert.match(nsit(root, 'add', 'No new dependencies.', '--who', 'Lena', '--why', 'too many people install this', '--deny-command', adds), /Saved/);
+  for (const text of ['lena says no new deps, too many people install this', 'Don\u2019t add packages.', 'Never add a library without asking.', 'No runtime dependencies.', 'Do not add any new packages.', 'We avoid adding deps.']) {
+    assert.equal(commandProblem(adds, text), null, text);
+  }
+  // Not clearly against new dependencies: still too broad.
+  for (const text of ['Use pnpm.', 'Keep dependencies up to date.', 'Never edit package.json by hand.', 'Don\u2019t touch the packages/ folder.', 'Not every package needs a test.']) {
+    assert.match(commandProblem(adds, text), /pnpm add dayjs/, text);
+  }
+  // A check that would also block a plain install is refused, even for this rule.
+  assert.match(commandProblem('^(pnpm|yarn) (add|install)\\b', 'No new dependencies.'), /pnpm install/);
+  assert.match(commandProblem('^pnpm\\b', 'No new dependencies.'), /pnpm install/);
+  assert.match(commandProblem('^npm\\b', 'No new dependencies.'), /npm test/);
+  // Adding a package is counted, then blocked; plain installs and everyday commands are not.
+  assert.equal(attempt(root, bash('pnpm add dayjs')).blocked, false);
+  assert.equal(attempt(root, bash('npm install --save-dev left-pad')).blocked, true);
+  assert.equal(attempt(root, bash('yarn add lodash')).blocked, true);
+  for (const command of ['npm install', 'pnpm install', 'npm i', 'npm ci', 'npm test', 'pnpm install --frozen-lockfile']) {
+    assert.equal(attempt(root, bash(command)).blocked, false, command);
+  }
+});
+
 // --- undoing a block: only with the person's approval ---
 
 test('the prompt for loosening a rule is short, plain, for the person, with who, when and why', () => {
