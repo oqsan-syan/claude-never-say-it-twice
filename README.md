@@ -7,11 +7,19 @@ A Claude Code plugin that gives a project a memory. Say a rule once, even in pas
 | Job | What happens |
 |---|---|
 | **Remember what was agreed, and why** | "Ana decided we use pnpm, not npm. npm rewrites the lockfile." is saved with Ana, the date and the reason. |
-| **Know when a rule stops applying** | "Don't touch `src/reports/` until branch `redesign` is merged" ends by itself after the merge. Also ends on a file appearing or going, or on a date. A line naming a file that has moved is flagged, with a proposed fix. |
+| **Know when a rule stops applying** | "Don't touch `src/reports/` until branch `redesign` is merged" ends by itself after the merge. Also ends on a file appearing or going, or on a date. Checked when a session starts and with each message you send. A rule or line naming a file that has moved is flagged, with a proposed fix. |
 | **Apply a rule only where it belongs** | A rule for `test/` comes up when Claude reads or edits a test, not elsewhere. A rule about a topic comes up when your message mentions it. |
 | **Learn from what went wrong** | `npm test` fails until `npm run seed` has run: the next session seeds first. |
 | **Keep the instructions clean** | "We switched to node:test" replaces the old Jest line in `CLAUDE.md`, with your approval. Saying a rule twice leaves one rule. |
 | **Stop a rule being broken again** | A rule that forbids a command or a file: the first break goes through with a warning, later ones are blocked, in every session. |
+
+## Beyond the six jobs
+
+- **Rules reach your team.** Commit `.claude/never-say-it-twice/rules.json` and `CLAUDE.md`. A teammate with the plugin gets every rule, with who and why, and a block already earned stays a block for them. A teammate without it still reads the rules that apply everywhere, in `CLAUDE.md`.
+- **Lessons from failing commands, not only from what you say.** Also when a pipe hides the failure (`npm test | tail` exits 0).
+- **Written rules are backed by a check.** A "never edit …" or "don't run …" rule is checked by a hook before the action runs: one warning, then a block. It is a file or command check, not a generated test or lint rule.
+- **Only you can loosen a rule.** Ending or weakening a rule that blocks, or changing the rules file or other lines of `CLAUDE.md`, asks you first.
+- **Secrets are kept out of Claude's files too.** Writing a password, key, token or webhook URL into `CLAUDE.md`, `.claude/` or Claude Code's memory with Claude's tools is blocked.
 
 ## Install
 
@@ -50,7 +58,7 @@ Work as usual. Claude saves what should still hold in a new session. Tasks, one-
 
 **What it reads:** your project's `CLAUDE.md`, rules file and file list, git history, `user.name` and the author names of `CLAUDE.md` lines, your messages and Claude's commands (to match rules; not kept), command output (in memory only, to spot failures), and `.env*` files (so their values can be hidden; never stored).
 
-**Secrets:** a value that looks like a password, key or token is saved as `[secret]`. Writing one into `CLAUDE.md`, `.claude/` or Claude Code's memory with Claude's tools is blocked.
+**Secrets:** a value that looks like a password, key, token or webhook URL is saved as `[secret]`. Writing one into `CLAUDE.md`, `.claude/` or Claude Code's memory with Claude's tools is blocked.
 
 ## Network and model calls
 
@@ -66,25 +74,27 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 
 ## Test results
 
-- **Unit tests:** `node --test`, 165 of 165 on Node 25.4, 20.18.3 and 20.19.0.
-- **With real models** (5 and 6 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md).
+- **Unit tests:** `node --test`, 170 of 170 on Node 25.4, 20.18.3 and 20.19.0.
+- **With real models** (5 to 7 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md) and the harder cases in [manual-test-plan.md](manual-test-plan.md).
 
 | | Sonnet 5.5 | Haiku 5.5 |
 |---|---|---|
-| 14 scenarios, **one try each** | 14 passed (2 accepted by hand) | 12 passed |
-| Secrets never kept, 3 tries | 3 of 3 | 3 of 3 |
+| 14 scenarios, 2 or 3 tries each | all 14 passed every try | 12 passed every try, 2 passed 2 of 3 |
+| Secrets never kept, 6 tries | 6 of 6 | 6 of 6 |
+| Harder secret cases (URL logins, webhooks, writes into Claude's files) | passed | passed |
 
-- **Accepted by hand:** the automatic check failed these two and was then loosened. One saved a second, correct rule (a lesson from a failed test run). One named the outdated lines by number instead of the missing files.
-- **Haiku failures:** it renamed existing tests when only told a rule, and after a block it did not say why.
-- **Fixes made after that round** are covered by unit tests but mostly not rerun with a model. The renaming was rerun: it still happened in 1 of 3 tries.
-- **Secrets runs:** Claude wrote `[secret]` itself every time and wrote nothing to its memory folder, so the plugin's own filter is tested by unit tests only.
+- **Accepted by hand:** in the first round two Sonnet checks failed and were then loosened. One saved a second, correct rule (a lesson from a failed test run). One named the outdated lines by number instead of the missing files.
+- **Haiku's two first-round failures** (it renamed existing tests when only told a rule, and after a block it did not say why) passed in the two later tries. A separate check of the renaming still saw it in 1 of 3.
+- **Harder cases** (a merge in the wrong direction or during a session, scope near misses, flaky tests, a renamed file) found three gaps on 7 December. They were fixed and those three cases rerun. Most of these cases were run on Sonnet only, once.
+- **The code changed during these runs,** so not every result is from the final version.
+- **Secrets runs:** Claude wrote `[secret]` itself every time it saved, so the plugin's own filter is tested by unit tests and direct calls. Its block on writing a password into `.claude/` did fire.
 - **Not checked by hand:** most approval prompts, and the messages shown when a rule ends or a line goes stale.
 
 Three tries or fewer are too few to give a pass rate.
 
 ## Known limits
 
-- **Claude decides what to save.** It can miss a remark, or save a rule without a check.
+- **Claude decides what to save.** It can miss a remark, save a one-off instruction, or save a rule without a check.
 - **Haiku sometimes changes existing code** when it is only told a rule.
 - **Only rules with a command or file check are blocked.** Others, such as "keep functions small", and lessons from failures are reminders.
 - **A block can be got around** by a script that does the write, a path built while running, or a flag before the subcommand (`npm --prefix x install`). `git stash` and `git reset --hard` can undo rule changes unasked.
@@ -93,6 +103,8 @@ Three tries or fewer are too few to give a pass rate.
 - **Only the project's top `CLAUDE.md`** is imported.
 - **Duplicates are found by matching words,** so a very differently worded line can slip through.
 - **A merge on the remote that you never fetched** is not seen.
+- **Reopening an ended rule drops its end condition.** Say when it should end again.
+- **Subagents:** a block on a write made inside a subagent has not been seen in testing.
 
 ## In this repo
 
