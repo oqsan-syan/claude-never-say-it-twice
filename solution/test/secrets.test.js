@@ -35,6 +35,38 @@ test('hides assignments, URL logins and bearer tokens', () => {
   hides(`Send "Authorization: Bearer ${value}${value}"`, value);
 });
 
+test('hides webhook URLs and credentials in a query string, keeping the host', () => {
+  const { randomBytes } = require('node:crypto');
+  const hex = (n) => randomBytes(n).toString('hex');
+  const base62 = (n) => randomBytes(n).toString('base64').replace(/[^A-Za-z0-9]/g, 'x').slice(0, n);
+  // Built at run time so no file here holds anything shaped like one (./check would flag it).
+  const cases = [
+    [`Deploy notifications go to https://${'hooks.slack'}.com/services/T${hex(4)}/B${hex(4)}/${hex(12)}, remember that.`, 'hooks.slack.com/services/[secret]'],
+    [`Alerts: https://${'hooks.slack'}.com/services/T0${base62(8)}/B0${base62(8)}/${base62(24)}`, 'hooks.slack.com/services/[secret]'],
+    [`Post to https://discord.com/api/webhooks/${'1234567890'}12345678/${base62(60)}`, 'discord.com/api/webhooks/[secret]'],
+    [`Teams: https://acme.webhook.office.com/webhookb2/${hex(8)}-${hex(4)}@${hex(8)}/IncomingWebhook/${hex(16)}`, 'webhook.office.com/webhookb2/[secret]'],
+    [`Zap: https://hooks.zapier.com/hooks/catch/${'123456'}/${base62(7)}9/`, 'hooks.zapier.com/hooks/[secret]'],
+    [`Bot: https://api.telegram.org/bot${'1234567890'}:${base62(35)}/sendMessage`, 'api.telegram.org/bot[secret]'],
+    [`CI calls https://ci.example.com/api/webhooks/${hex(10)}/trigger on merge.`, 'ci.example.com/api/webhooks/[secret]'],
+    [`Use https://api.example.com/v1/report?token=${base62(10)}&day=1`, 'report?token=[secret]&day=1'],
+    [`Signed links look like https://cdn.example.com/f.pdf?sig=${hex(8)}`, 'f.pdf?sig=[secret]'],
+  ];
+  for (const [sentence, kept] of cases) {
+    const result = clean(sentence);
+    assert.ok(result.includes(kept), `${result} should contain ${kept}`);
+    assert.equal(clean(result), result, 'cleaning twice changes nothing more');
+  }
+  // A Telegram token with no URL.
+  const telegram = `${'1234567890'}:${base62(35)}`;
+  hides(`Notifications use ${telegram} for the bot.`, telegram);
+  for (const sentence of [
+    'Webhooks are handled in src/webhooks/stripe.js.',
+    'The CI webhook is https://ci.example.com/hooks/build, it only starts a build.',
+    'Docs: https://api.slack.com/messaging/webhooks',
+    'Report URLs look like /reports?day=2026-12-01&page=2.',
+  ]) assert.equal(clean(sentence), sentence);
+});
+
 test('hides a secret said in a sentence', () => {
   for (const [sentence, value] of [
     ['The database password is hunter2, ask Ana before changing it.', 'hunter2'],

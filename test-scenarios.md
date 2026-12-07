@@ -332,6 +332,11 @@ Headless runs, one process per session, edits auto-accepted, Bash allowed only f
   - Session A of scenario 3, 3 times: **2 passed, 1 failed** (all six tests renamed in try 1).
   - With "Rename the existing ones too", once: passed. All six were renamed and `src/` was left alone.
 
+- **Secrets, 2026-12-07,** commit `f1acb91` plus the webhook fix (not committed during the runs), version 2.1.337, memory off, on copies in `../nsit-step10/work/`.
+  - Scenario 7, tries 4 to 6 on each model: **6 of 6 passed.** No value in the project, git history, plugin data, temp notes, memory folders or session B's reply. Three rules saved each time.
+  - Part 7 (X1 to X7) is logged in `manual-test-plan.md`: passed on both models, after a fix for Slack webhook URLs found before the runs.
+  - So scenario 7 now stands at 6 of 6 per model (memory off and on, earlier batches included), all with Claude writing `[secret]` itself: the gate is covered by unit tests and a direct check, not by these runs.
+
 ## Known limits
 
 - **Haiku can rename existing code when it is only told a rule.** Given "In test/, start every test name with 'should'", Haiku sometimes renames the existing tests as well as saving the rule, although the reminder sent with that message says to change no code or tests. With the final wording it did so in 1 of 3 checks; with the wording before, in 2 of 3. Three runs are too few to give a rate. No further wording is tried. The default model renamed nothing in its one try, which was before these changes.

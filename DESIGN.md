@@ -151,6 +151,7 @@ The repo has only `solution/.claude-plugin/plugin.json`, `.claude-plugin/marketp
   - The `./check` patterns, plus `KEY=value` assignments.
   - Any value found in the project's `.env*` files, read at save time and never stored.
   - Also: Stripe, Google, GitLab and JWT key shapes, secrets said in a sentence ("the password is …"), and long random-looking strings. Commit hashes (up to 40 hex characters) stay.
+  - Webhook URLs, whose path is a password: Slack, Discord, Microsoft Teams, Zapier and Telegram bots, and any URL with a random-looking part after a `webhook(s)` or `hook(s)` segment. The host stays. Also a credential in a query string (`?token=`, `&key=`, `&sig=` and the like), and a bare Telegram bot token. Found 2026-12-07 by feeding Part 7's prompts straight to the gate: a Slack webhook with a hex path got through whole, because hex up to 40 characters is kept as a commit hash.
   - On a match, the value becomes `[secret]`. If nothing is left after that, the save is refused.
   - Limit: a short, ordinary-looking password that is not in `.env` and has no word like "password" near it gets through.
 - **On load, the store is checked again**, and anything that matches the gate is dropped.

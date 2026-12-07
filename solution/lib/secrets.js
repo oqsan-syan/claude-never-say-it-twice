@@ -19,12 +19,22 @@ const KNOWN = [
   /AIza[0-9A-Za-z_-]{30,}/g,
   /glpat-[A-Za-z0-9_-]{20,}/g,
   /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g,
+  /(?<![A-Za-z0-9:])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, // Telegram bot token
 ];
 
-// These two hide only their captured part.
+// These hide only their captured part.
+// A webhook URL is a password: anyone who has it can post. Its path is hidden, the host stays.
+const URL_REST = "[^\\s'\"`<>)\\]]+";
 const KNOWN_PART = [
   /[a-z][a-z0-9+.-]*:\/\/([^/\s:@]*:[^/\s@]+)@/dgi, // login in a URL
   /bearer\s+((?=[A-Za-z._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,})/dgi,
+  new RegExp(`hooks\\.slack\\.com/(?:services|workflows|triggers)/(${URL_REST})`, 'dgi'),
+  new RegExp(`discord(?:app)?\\.com/api/webhooks/(${URL_REST})`, 'dgi'),
+  new RegExp(`(?:webhook\\.office\\.com/webhookb2|outlook\\.office\\.com/webhook)/(${URL_REST})`, 'dgi'),
+  new RegExp(`hooks\\.zapier\\.com/hooks/catch/(${URL_REST})`, 'dgi'),
+  new RegExp(`api\\.telegram\\.org/bot(${URL_REST})`, 'dgi'),
+  // A credential in a query string: ?token=…, &key=…, &sig=…
+  /[?&](?:token|access_token|auth|auth_token|key|api_key|apikey|secret|sig|signature|password|pwd|code)=([^&#\s'"`<>)]+)/dgi,
 ];
 
 const PASSWORD_WORD = /password|passwd|passphrase|pwd/i;
@@ -166,6 +176,18 @@ function isRandomPart(part, before) {
   return part.match(/\d+/g).length >= 3;
 }
 
+// Any other webhook URL: the path after a `webhook(s)` or `hook(s)` segment, if a part of it
+// looks random (8 or more characters with a digit). https://ci.example.com/hooks/build stays.
+function webhookPaths(text, spans) {
+  const url = new RegExp(`[a-z][a-z0-9+.-]*://[^\\s/]+/(?:[^\\s/?#]+/)*?(?:web)?hooks?/(${URL_REST})`, 'dgi');
+  for (const match of text.matchAll(url)) {
+    const rest = match[1].replace(/[.,;:!?]+$/, '');
+    if (rest.split(/[/?&=#]/).some((part) => part.length >= 8 && /\d/.test(part))) {
+      spans.push([match.indices[1][0], match.indices[1][0] + rest.length]);
+    }
+  }
+}
+
 // Long random-looking strings with no label.
 function randomStrings(text, spans) {
   for (const match of text.matchAll(/[A-Za-z0-9_+=-]{20,}/g)) {
@@ -289,6 +311,7 @@ function createGate(root) {
       for (const match of text.matchAll(pattern)) spans.push([...match.indices[1]]);
     }
     envSpans(text, values, spans);
+    webhookPaths(text, spans);
     assignments(text, spans);
     phrases(text, spans);
     otherPhrases(text, spans);
