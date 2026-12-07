@@ -85,6 +85,60 @@ test('hides a secret said in a sentence', () => {
   }
 });
 
+test('hides a key with a note in brackets, passwords given to curl or mysql, and a password with no "is"', () => {
+  const hex = ['9f86d081', '884c7d65', '9a2feaa0', 'c55ad015'].join('');
+  const pass = ['Sw0rd', 'fish', '77'].join('');
+  for (const [sentence, value] of [
+    [`Our API key (staging): ${hex}`, hex],
+    [`Our API key (staging) is ${hex}`, hex],
+    [`Deploy with curl -u admin:${pass} https://ci.example.com/deploy`, pass],
+    [`curl --user admin:${pass} https://ci.example.com`, pass],
+    [`curl -s -uadmin:${pass} https://ci.example.com`, pass],
+    [`mysql -u root --password ${pass} expenses`, pass],
+    [`mysql -u root -p${pass} expenses`, pass],
+    [`mysqldump -h db -p'${pass}' expenses`, pass],
+    ['mysql -u root -ptulipfield expenses', 'tulipfield'],
+    [`The staging password ${pass} works.`, pass],
+    ['The db password hunter2 works.', 'hunter2'],
+    ['For staging use password tulip.', 'tulip'],
+    ['password tulip', 'tulip'],
+  ]) {
+    hides(sentence, value);
+  }
+  // The rest of the line is kept.
+  assert.equal(clean(`Deploy with curl -u admin:${pass} https://ci.example.com/deploy`), 'Deploy with curl -u admin:[secret] https://ci.example.com/deploy');
+  assert.equal(clean(`mysql -u root -p${pass} expenses`), 'mysql -u root -p[secret] expenses');
+});
+
+test('keeps commit hashes, other -p and -u options, and talk about passwords', () => {
+  const hex = ['9f86d081', '884c7d65', '9a2feaa0', 'c55ad015'].join('');
+  for (const sentence of [
+    `Revert ${hex} before the release.`,
+    'Run mkdir -p dist before the build.',
+    'Use ssh -p 2222 deploy@staging.',
+    'The server listens on PORT=3000.',
+    'docker run -u 1000:1000 app',
+    'mysql -u root -p expenses (it asks for the password)',
+    'mysql -P3306 -h db expenses',
+    'mysql -u root -p"$MYSQL_PWD" expenses',
+    'curl -u "$CI_USER:$CI_TOKEN" https://ci.example.com',
+    'curl -u admin: https://ci.example.com',
+    'Run psql with --password (it prompts).',
+    'Use docker login --password-stdin.',
+    'Set a password first.',
+    'Rotate the password monthly.',
+    'Use the password manager.',
+    'The password reset flow lives in src/auth/.',
+    'Check password strength in signup.',
+    'The password field must be masked.',
+    'Ask Ana for the password.',
+    'Use the API key (from vault).',
+    'The key (for prod) is in vault.',
+  ]) {
+    assert.equal(clean(sentence), sentence);
+  }
+});
+
 test('keeps harmless .env values readable', () => {
   for (const sentence of [
     'The server listens on PORT=3000.',

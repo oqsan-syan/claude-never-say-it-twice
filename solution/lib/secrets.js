@@ -116,7 +116,8 @@ function assignments(text, spans) {
 function phrases(text, spans) {
   const cue = '(password|passwd|passphrase|pwd|token|secret|api[ -]?key|access key|private key|key|credential|pin)s?';
   const between = '(?:[ \\t]+(?:for|of|to|on|in)(?:[ \\t]+[\\w\'-]+){1,4}?)?';
-  const stated = new RegExp(`\\b${cue}\\b${between}(?:[ \\t]+(?:is|was|are)[ \\t]+(?:now[ \\t]+)?|[ \\t]*[:=][ \\t]*)`, 'gi');
+  const bracket = '(?:[ \\t]*\\([^()\\n]{1,30}\\))?'; // "API key (staging): X"
+  const stated = new RegExp(`\\b${cue}\\b${between}${bracket}(?:[ \\t]+(?:is|was|are)[ \\t]+(?:now[ \\t]+)?|[ \\t]*[:=][ \\t]*)`, 'gi');
   for (const match of text.matchAll(stated)) {
     const word = match[1].toLowerCase();
     const { value, start, end } = valueAt(text, match.index + match[0].length);
@@ -161,6 +162,48 @@ function otherPhrases(text, spans) {
       const value = match[1].replace(/[.?:)\]}]+$/, '');
       if (isOdd(value)) spans.push([match.indices[1][0], match.indices[1][0] + value.length]);
     }
+  }
+}
+
+// Passwords given to a command: `curl -u user:X`, `--password X`, `mysql -pX`.
+// Other -p options (`mkdir -p`, `ssh -p 2222`) are not passwords.
+const MYSQL = '(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mariadb|mariadb-dump)';
+const ARG = '["\']?([^\\s"\'`;|&(]+)';
+function commandPasswords(text, spans) {
+  const patterns = [
+    new RegExp(`\\bcurl\\b[^\\n;|&]*?[ \\t](?:-u|--user)(?:[ \\t]+|=)?["']?[^\\s:"'@/]+:${ARG}`, 'dg'),
+    new RegExp(`(?:^|[ \\t])--(?:password|passwd|pass)[ \\t]+(?!-)${ARG}`, 'dgm'),
+    new RegExp(`\\b${MYSQL}\\b[^\\n;|&]*?[ \\t]-p${ARG}`, 'dg'),
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[1].replace(/[.!?:)\]}]+$/, '');
+      if (value.length < 3 || isPlaceholder(value)) continue;
+      spans.push([match.indices[1][0], match.indices[1][0] + value.length]);
+    }
+  }
+}
+
+// "password hunter2" and "the staging password tulip.": a value right after the word, with no "is".
+// Words that often follow "password" (manager, reset, prompt) are not values.
+const AFTER_PASSWORD = new Set(
+  ('manager managers reset resets prompt prompts policy policies field fields hash hashes hashing change changes ' +
+    'rotation length file files path name type expiry login auth authentication strength generator protected ' +
+    'protection check checks rule rules form input box screen page flow storage store vault leak leaks ' +
+    'first later now again too also yet once twice instead either anyway here there today soon below above ' +
+    'locally manually separately safely securely only it them this that these those')
+    .split(' '),
+);
+function bareValueAfterPassword(text, spans) {
+  for (const match of text.matchAll(/\b(?:password|passwd|passphrase)[ \t]+(?=["'`]?[^\s"'`])/gi)) {
+    const { value, start, end } = valueAt(text, match.index + match[0].length);
+    if (value.length < 3 || isPlaceholder(value)) continue;
+    const word = value.toLowerCase();
+    if (NOT_A_PASSWORD.has(word) || AFTER_PASSWORD.has(word) || /^(is|was|are|were|for|of|to|on|in|and|or|as|=|:)$/.test(word)) continue;
+    const odd = /\d/.test(value) || /[!@#$%^&*+=]/.test(value);
+    // A plain word only when it ends the clause: "password tulip." but not "password tulip works".
+    const ends = /^\s*([.,;!?)]|$)/.test(text.slice(end).replace(/^["'`]/, ''));
+    if (odd ? value.length >= 4 : ends && /^[A-Za-z]+$/.test(value) && !/^[a-z]+(ed|ing|ly)$/.test(word)) spans.push([start, end]);
   }
 }
 
@@ -315,6 +358,8 @@ function createGate(root) {
     assignments(text, spans);
     phrases(text, spans);
     otherPhrases(text, spans);
+    commandPasswords(text, spans);
+    bareValueAfterPassword(text, spans);
     randomStrings(text, spans);
     // Never rewrite a mark that is already there.
     const marks = [...text.matchAll(/\[secret\]/g)].map((m) => [m.index, m.index + MARK.length]);
