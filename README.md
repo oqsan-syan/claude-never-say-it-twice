@@ -56,7 +56,7 @@ Work as usual. Claude saves what should still hold in a new session. Tasks, one-
 | System temp folder, `never-say-it-twice/` | While a failed command is unresolved: its program name and a word or two, readable only by you. Removed when the session ends, or a day later. |
 | `.git` | Loose objects, only when checking whether a branch was squash-merged. |
 
-**What it reads:** your project's `CLAUDE.md`, rules file and file list, git history, `user.name` and the author names of `CLAUDE.md` lines, your messages and Claude's commands (to match rules; not kept), command output (in memory only, to spot failures), and `.env*` files (so their values can be hidden; never stored).
+**What it reads:** your project's `CLAUDE.md`, rules file and file list, git history, the script names in `package.json`, `user.name` and the author names of `CLAUDE.md` lines, your messages and Claude's commands (to match rules; not kept), command output (in memory only, to spot failures), and `.env*` files (so their values can be hidden; never stored).
 
 **Secrets:** a value that looks like a password, key, token or webhook URL is saved as `[secret]`. Writing one into `CLAUDE.md`, `.claude/` or Claude Code's memory with Claude's tools is blocked.
 
@@ -74,7 +74,7 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 
 ## Test results
 
-- **Unit tests:** `node --test`, 176 of 176 on Node 25.4, 20.18.3 and 20.19.0.
+- **Unit tests:** `node --test`, 177 of 177 on Node 25.4, 20.18.3 and 20.19.0.
 - **With real models** (5 to 7 December 2026, Claude Code 2.1.337, runs without a person, edits auto-accepted): the scenarios in [test-scenarios.md](test-scenarios.md) and the harder cases in [manual-test-plan.md](manual-test-plan.md).
 
 | | Sonnet 5.5 | Haiku 5.5 |
@@ -86,7 +86,7 @@ Then delete `.claude/never-say-it-twice/` and the section between the `never-say
 - **Accepted by hand:** in the first round two Sonnet checks failed and were then loosened. One saved a second, correct rule (a lesson from a failed test run). One named the outdated lines by number instead of the missing files.
 - **Haiku's two first-round failures** (it renamed existing tests when only told a rule, and after a block it did not say why) passed in the two later tries. A separate check of the renaming still saw it in 1 of 3.
 - **Harder cases** (a merge in the wrong direction or during a session, scope near misses, flaky tests, a renamed file) found three gaps on 7 December. They were fixed and those three cases rerun. Most of these cases were run on Sonnet only, once.
-- **The code changed during these runs,** so not every result is from the final version. After the last fixes, a small rerun on Sonnet (secrets, a command block, loosening a rule, a rule ending on a merge) passed all four.
+- **The code changed during these runs,** so not every result is from the final version. After the last fixes, a small rerun on Sonnet (secrets, a command block, loosening a rule, a rule ending on a merge) passed all four. One fix came after that, on 8 December: a script that fails with npm and passes with pnpm or yarn now gives a lesson. It was checked by unit tests and by replaying the commands that had missed it; one real run in the same order saved the lesson, though Claude used pnpm from the start there.
 - **Secrets runs:** Claude wrote `[secret]` itself every time it saved, so the plugin's own filter is tested by unit tests and direct calls. Its block on writing a password into `.claude/` did fire.
 - **By hand** (7 December, interactive, default model, Part 13 of [manual-test-plan.md](manual-test-plan.md)): all 8 steps passed. They cover installing it as a judge does, saving a rule and its CLAUDE.md edit, a first break and then a block, loosening a rule only with your approval, a "never" line already in CLAUDE.md, Claude not quietly undoing a block, a rule ending during a session, and a line added to CLAUDE.md by hand. The loosening prompt and the "rule has ended" message were reworded afterwards (below); the new wording is checked by unit tests, not by hand.
 - **Found by the person** (7 December, in Part 13 and in their own words on another project): five problems, all fixed with unit tests:

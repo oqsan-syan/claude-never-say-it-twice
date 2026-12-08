@@ -65,6 +65,26 @@ function kindOf(words, clean) {
   return text.split(' ').slice(0, 2).join(' ');
 }
 
+// npm, pnpm and yarn run the same package.json script, so a script that fails with one and passes
+// with another is the same command. Installing, adding and removing stay with their own tool.
+const SCRIPT_TOOLS = new Set(['npm', 'pnpm', 'yarn']);
+const NOT_SCRIPTS = new Set(['install', 'i', 'ci', 'add', 'remove', 'rm', 'uninstall']);
+
+function scriptsOf(dir) {
+  try {
+    return new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts || {}));
+  } catch {
+    return new Set();
+  }
+}
+
+function sameCommand(a, b, scripts) {
+  if (a === b) return true;
+  const [tool, script] = a.split(' ');
+  const [otherTool, otherScript] = b.split(' ');
+  return SCRIPT_TOOLS.has(tool) && SCRIPT_TOOLS.has(otherTool) && script === otherScript && scripts.has(script) && !NOT_SCRIPTS.has(script);
+}
+
 // The commands of a Bash call that do something: not read-only, not navigation, not nsit.
 // `masked` is true when the call's exit code is not theirs: something runs after the last of
 // them (`| tail`, `|| true`, `; echo done`).
@@ -200,20 +220,21 @@ function learn(input, root, store) {
   const clean = store.clean;
   const named = steps.map((entry) => ({ kind: kindOf(entry.words, clean), text: summary(entry.words, clean) })).filter((step) => step.kind);
 
+  const scripts = scriptsOf(input.cwd || root);
   const lines = [];
   if (verdict === 'failed') {
-    if (named.length === 1 && !state.open.some((failure) => failure.kind === named[0].kind)) {
+    if (named.length === 1 && !state.open.some((failure) => sameCommand(failure.kind, named[0].kind, scripts))) {
       state.open.push({ kind: named[0].kind, at: state.count, fixes: [], edits: 0 });
     }
   } else {
     const before = [];
     for (const step of named) {
-      const failure = state.open.find((open) => open.kind === step.kind);
+      const failure = state.open.find((open) => sameCommand(open.kind, step.kind, scripts));
       if (failure && verdict === 'passed') {
         state.open = state.open.filter((open) => open !== failure);
-        const fixes = [...new Set([...failure.fixes, ...before])].filter((text) => kindOf(text.split(' '), clean) !== failure.kind);
+        const fixes = [...new Set([...failure.fixes, ...before])].filter((text) => !sameCommand(failure.kind, kindOf(text.split(' '), clean) || '', scripts));
         const known = store.rules.some((rule) => rule.status === 'active' && fixes.some((fix) => rule.text.toLowerCase().includes(fix.toLowerCase())));
-        if (fixes.length && !known) lines.push(askToSave(failure, fixes));
+        if (fixes.length && !known) lines.push(askToSave({ ...failure, kind: step.kind }, fixes)); // named as it passed
         continue;
       }
       if (failure) continue; // passed or not, can't be told

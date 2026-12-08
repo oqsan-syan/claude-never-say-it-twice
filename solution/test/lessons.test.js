@@ -148,6 +148,26 @@ test('the step and the command in one call count too', () => {
   assert.match(s.pass('npm run seed && npm test'), /Run `npm run seed` before `npm test`/);
 });
 
+test('npm, pnpm and yarn running the same package.json script are one command; installing is not', () => {
+  const root = project();
+  const scripts = { test: 'node --test', seed: 'node seed.js', install: 'x', add: 'x', remove: 'x' }; // even as script names
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts }));
+  for (const other of ['pnpm', 'yarn']) {
+    const s = session(root);
+    s.fail('npm test');
+    const note = s.pass(`${other} run seed && ${other} test`);
+    assert.match(note, ask);
+    assert.ok(note.includes(`Run \`${other} run seed\` before \`${other} test\`.`), note);
+  }
+
+  for (const [failed, passed] of [['npm install', 'pnpm install'], ['npm add dayjs', 'pnpm add dayjs'], ['npm remove dayjs', 'yarn remove dayjs'], ['npm run lint', 'pnpm lint']]) {
+    const s = session(root);
+    s.fail(failed);
+    s.pass('npm run seed');
+    assert.equal(s.pass(passed), '', `${failed}, then ${passed}`);
+  }
+});
+
 test('a rerun that passes with nothing in between is not a lesson', () => {
   const s = session(project());
   s.fail('npm test');

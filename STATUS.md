@@ -13,7 +13,7 @@ Written 2026-12-07 (Monday), updated that evening. **Deadline: Wed 9 Dec, 09:00 
   - **Found by the person afterwards, all fixed with unit tests, one commit each:** a check on pnpm or yarn refused for a rule against that tool ("not pnpm", "dont use yarn", "don’t", "never run"); a check on adding packages refused for "no new deps" (plain installs still never blocked); the loosening prompt made short and plain, with who, when and why; "r6 has ended" now quotes the rule; four secret shapes hidden (bracketed key note, `curl -u`, mysql `--password`/`-p`, "password X" with no "is").
   - Last small regression (default model only, `../nsit-step10/final-run.sh`): all 4 passed on commit `5bb58ea`. Secrets (X1 to X6 and session B): nothing kept in full. Scenario 6b: second `npm install` blocked with the reason. Scenario 2a: the freeze ended by the merge. c2 (back to npm): nsit accepted the `^pnpm …` check this time, the change was held for approval with the new short prompt, and with nobody to approve it the pnpm rule stayed; Claude told the person to approve the prompt.
   - README: results, Part 13, what the person found, known limits.
-- `node --test`: 176 of 176 on Node 25.4, 20.18.3 and 20.19.0. `./check`: all PASS.
+- `node --test`: 177 of 177 on Node 25.4, 20.18.3 and 20.19.0. `./check`: all PASS.
 
 ## 2. Left, in order
 
